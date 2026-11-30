@@ -8,6 +8,7 @@ const onboarding=read('onboarding.js');
 const panel=read('subscription-panel.js');
 const edge=read('../supabase/functions/xrmovi-pix/index.ts');
 const webhook=read('../supabase/functions/xrmovi-pix-webhook/index.ts');
+const provider=read('../supabase/functions/_shared/xrmovi-pix-provider.js');
 test('Pix is a distinct manual option at signup and subscription',()=>{
  assert.match(onboarding,/value="pix"/);
  assert.match(onboarding,/openPixCheckout/);
@@ -18,10 +19,11 @@ test('Pix is a distinct manual option at signup and subscription',()=>{
 test('Only approved verified Pix grants access; a generated QR never suffices',()=>{
  assert.match(edge,/payment\.status==="approved"/);
  assert.match(edge,/xrmovi_pix_settle/);
- assert.match(edge,/payment\.external_reference/);
- assert.match(edge,/payment\.currency_id!=="BRL"/);
- assert.match(edge,/payment\.payment_method_id!=="pix"/);
- assert.match(edge,/payment\.live_mode===false/);
+ assert.match(edge,/!isRecipientPixPayment\(payment,paymentId,collectorId\)\|\|!matchesPixIntent\(payment,intent\)/);
+ assert.match(provider,/payment\?\.external_reference/);
+ assert.match(provider,/payment\.currency_id === 'BRL'/);
+ assert.match(provider,/payment\.payment_method_id === 'pix'/);
+ assert.match(provider,/payment\.live_mode === true/);
  assert.doesNotMatch(modal,/status==='pending'[^]*?onPaid\(/);
 });
 test('Idempotency, pilot authorization and competing card cancellation are enforced',()=>{

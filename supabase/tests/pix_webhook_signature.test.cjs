@@ -3,22 +3,28 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {stripTypeScriptTypes}=require('node:module');
 const {webcrypto}=require('node:crypto');
+const pixProvider=require('../functions/_shared/xrmovi-pix-provider.js');
 const source=fs.readFileSync(path.join(__dirname,'../functions/xrmovi-pix-webhook/index.ts'),'utf8');
-const executable=stripTypeScriptTypes(source.replace(/^import .* from "npm:.*";\r?\n/m,''));
+const executable=stripTypeScriptTypes(source.replace(/^import .* from ".*";\r?\n/gm,''));
 const secret='test-webhook-secret-never-a-real-credential',id='123456789';
 async function signature({ts=String(Math.floor(Date.now()/1000)),rid='test-request-id',signedId=id,key=secret}={}){
  const signingKey=await webcrypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const bytes=await webcrypto.subtle.sign('HMAC',signingKey,new TextEncoder().encode(`id:${signedId};request-id:${rid};ts:${ts};`));
  return `ts=${ts},v1=${Buffer.from(bytes).toString('hex')}`;
 }
-function harness(){
- const calls={provider:0,database:0,logs:[]};let handler;
- vm.runInNewContext(executable,{
+function harness({payment={},intent=null,referenceIntent=null,rpcResult='expired'}={}){
+ const calls={provider:0,database:0,logs:[],rpc:[]};let handler;
+ vm.runInNewContext(executable,{...pixProvider,
   Deno:{env:{get:name=>({XRMOVI_BILLING_ENABLED:'true',XRMOVI_MP_ACCESS_TOKEN:'APP_USR-test',XRMOVI_MP_WEBHOOK_SECRET:secret,SUPABASE_URL:'https://database.test',SUPABASE_SERVICE_ROLE_KEY:'test-service-key'})[name]},serve:fn=>{handler=fn}},
   crypto:webcrypto,TextEncoder,Uint8Array,Request,Response,URL,AbortSignal,
   console:{warn:(...args)=>calls.logs.push(args)},
-  fetch:async()=>{calls.provider++;return new Response(JSON.stringify({id,payment_method_id:'pix',currency_id:'BRL',live_mode:true,status:'approved'}));},
-  createClient:()=>({rpc:async()=>{calls.database++;return {data:null,error:null};}})
+  fetch:async()=>{calls.provider++;return new Response(JSON.stringify({id,payment_method_id:'pix',currency_id:'BRL',collector_id:10284642,live_mode:true,status:'approved',...payment}));},
+  createClient:()=>({rpc:async(name,args)=>{
+   calls.database++;calls.rpc.push({name,args});
+   const answers={xrmovi_pix_payment_for_webhook:intent,xrmovi_pix_intent_for_provider_reference:referenceIntent,
+    xrmovi_pix_recover_reference:true,xrmovi_pix_settle:{status:'paid'}};
+   return {data:Object.hasOwn(answers,name)?answers[name]:rpcResult,error:null};
+  }})
  });
  return {calls,invoke:async({sig,rid='test-request-id',query=`data.id=${id}&type=payment`,body={type:'payment',data:{id},live_mode:true}}={})=>{
   const headers={'content-type':'application/json'};if(sig!==undefined)headers['x-signature']=sig;if(rid!==null)headers['x-request-id']=rid;
@@ -64,4 +70,34 @@ test('legacy query with x-signature but no signed data.id cannot bypass verifica
 
 test('signature in milliseconds is supported; signed body mismatch never reaches provider',async()=>{
  const h=harness();const response=await h.invoke({sig:await signature({ts:String(Date.now())}),body:{type:'payment',data:{id:'987654321'}}});assert.equal(response.status,400);assert.equal(h.calls.provider,0);assert.equal(h.calls.database,0);
+});
+
+test('verified expired Pix webhook records termination without granting access',async()=>{
+ const intent={id:'10000000-0000-4000-8000-000000000001',amount:29.90};
+ const h=harness({intent,payment:{status:'cancelled',status_detail:'expired',external_reference:intent.id,transaction_amount:29.90}});
+ const result=await h.invoke({sig:await signature()});
+ assert.equal(result.status,200);
+ assert.equal((await result.json()).status,'expired');
+ assert.deepEqual(h.calls.rpc.map(call=>call.name),['xrmovi_pix_payment_for_webhook','xrmovi_pix_record_unpaid']);
+ assert.equal(h.calls.rpc[1].args.p_payment,id);
+});
+
+test('terminal events with another merchant or invalid amount cannot close a Pix',async()=>{
+ const intent={id:'10000000-0000-4000-8000-000000000001',amount:29.90};
+ for(const untrusted of [{collector_id:1},{transaction_amount:'unverified'},{live_mode:null}]){
+  const h=harness({intent,payment:{status:'cancelled',status_detail:'expired',external_reference:intent.id,transaction_amount:29.90,...untrusted}});
+  await h.invoke({sig:await signature()});
+  assert.equal(h.calls.rpc.some(call=>call.name==='xrmovi_pix_record_unpaid'),false);
+ }
+});
+
+test('signed approved Pix recovers a lost link using the verified external reference',async()=>{
+ const referenceIntent={id:'10000000-0000-4000-8000-000000000001',amount:29.90,payment_id:null};
+ const h=harness({referenceIntent,payment:{external_reference:referenceIntent.id,transaction_amount:29.90,
+  date_approved:new Date().toISOString()}});
+ const result=await h.invoke({sig:await signature()});
+ assert.equal((await result.json()).status,'paid');
+ assert.deepEqual(h.calls.rpc.map(call=>call.name),['xrmovi_pix_payment_for_webhook',
+  'xrmovi_pix_intent_for_provider_reference','xrmovi_pix_recover_reference','xrmovi_pix_settle']);
+ assert.equal(h.calls.rpc[2].args.p_payment,id);
 });

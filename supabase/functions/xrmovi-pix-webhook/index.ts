@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.58.0";
+import {DEFAULT_XRMOVI_COLLECTOR,isRecipientPixPayment,matchesPixIntent,isUnpaidTerminalPix} from "../_shared/xrmovi-pix-provider.js";
 const respond=(data:unknown,status=200)=>new Response(JSON.stringify(data),{
  status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 async function authenticatedWebhook(request:Request,id:string,secret:string){
@@ -19,8 +20,10 @@ Deno.serve(async req=>{
  if(req.method!=="POST")return respond({error:"Method not allowed"},405);
  if(Deno.env.get("XRMOVI_BILLING_ENABLED")!=="true")return respond({error:"Billing not enabled"},503);
  const token=Deno.env.get("XRMOVI_MP_ACCESS_TOKEN")||"",secret=Deno.env.get("XRMOVI_MP_WEBHOOK_SECRET")||"";
+ const collectorId=Number(Deno.env.get("XRMOVI_MP_COLLECTOR_ID")||DEFAULT_XRMOVI_COLLECTOR);
  const url=Deno.env.get("SUPABASE_URL")||"",serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
- if(!token.startsWith("APP_USR-")||secret.length<20||!url||!serviceKey)return respond({error:"Billing unavailable"},503);
+ if(!token.startsWith("APP_USR-")||secret.length<20||!url||!serviceKey||!Number.isSafeInteger(collectorId)||collectorId<=0)
+  return respond({error:"Billing unavailable"},503);
  const reqUrl=new URL(req.url);
  const id=reqUrl.searchParams.get("data.id")||reqUrl.searchParams.get("data_id")||"";
  if(!id){
@@ -51,20 +54,36 @@ Deno.serve(async req=>{
    headers:{Authorization:"Bearer "+token,Accept:"application/json"},signal:AbortSignal.timeout(12000)});
   if(!res.ok)throw Error("Mercado Pago verification unavailable");
   const payment=await res.json();
-  if(String(payment.id)!==id||payment.payment_method_id!=="pix"
-   ||payment.currency_id!=="BRL"||payment.live_mode===false)
-   return respond({ok:true,ignored:"not_pix"});
+  if(!isRecipientPixPayment(payment,id,collectorId))return respond({ok:true,ignored:"not_pix"});
   const service=createClient(url,serviceKey,{auth:{persistSession:false}});
-  const {data:intent,error}=await service.rpc("xrmovi_pix_payment_for_webhook",{p_payment:id});
+  const {data:linkedIntent,error}=await service.rpc("xrmovi_pix_payment_for_webhook",{p_payment:id});
   if(error)throw Error("Unable to look up Pix intent");
+  let intent=linkedIntent;
+  if(!intent&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(String(payment.external_reference||""))){
+   const {data:unlinked,error:referenceError}=await service.rpc("xrmovi_pix_intent_for_provider_reference",{
+    p_id:String(payment.external_reference)});
+   if(referenceError)throw Error("Unable to look up the verified provider reference");
+   intent=unlinked;
+  }
   if(!intent)return respond({ok:true,ignored:"unrelated_payment"});
-  if(String(payment.external_reference)!==String(intent.id)
-   ||Math.abs(Number(payment.transaction_amount)-Number(intent.amount))>0.009)
+  if(!matchesPixIntent(payment,intent)||(intent.payment_id&&String(intent.payment_id)!==id))
    return respond({error:"Payment mismatch"},400);
+  if(isUnpaidTerminalPix(payment.status)){
+   const {data:closed,error:closeError}=await service.rpc("xrmovi_pix_record_unpaid",{
+    p_id:String(intent.id),p_payment:id,p_amount:Number(intent.amount),p_status:String(payment.status),
+    p_status_detail:String(payment.status_detail||"")});
+   if(closeError)throw Error("Unable to update verified Pix status");
+   return respond({ok:true,status:closed});
+  }
+  if(!linkedIntent){
+   const {data:recovered,error:recoverError}=await service.rpc("xrmovi_pix_recover_reference",{
+    p_id:String(intent.id),p_payment:id,p_amount:Number(intent.amount)});
+   if(recoverError||recovered!==true)throw Error("Unable to recover verified Pix reference");
+  }
   if(["refunded","charged_back"].includes(String(payment.status))){
-   const {error:revokeError}=await service.rpc("xrmovi_pix_revoke",{
+   const {data:reversed,error:revokeError}=await service.rpc("xrmovi_pix_revoke",{
     p_id:String(intent.id),p_payment:id,p_status:String(payment.status)});
-   if(revokeError)throw Error("Unable to reverse Pix entitlement");
+   if(revokeError||reversed!==true)throw Error("Unable to reverse Pix entitlement");
    return respond({ok:true,status:payment.status});
   }
   if(payment.status!=="approved")return respond({ok:true,ignored:"not_approved_pix"});

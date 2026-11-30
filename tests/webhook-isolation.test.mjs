@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 
 const pix=readFileSync(new URL('../supabase/functions/xrmovi-pix-webhook/index.ts',import.meta.url),'utf8');
+const pixProvider=readFileSync(new URL('../supabase/functions/_shared/xrmovi-pix-provider.js',import.meta.url),'utf8');
 const recurring=readFileSync(new URL('../supabase/functions/xrmovi-billing-webhook/index.ts',import.meta.url),'utf8');
 const sandbox=readFileSync(new URL('../supabase/functions/xrmovi-payment-sandbox/index.ts',import.meta.url),'utf8');
 
@@ -32,8 +33,10 @@ test('test events cannot reach live settlement',()=>{
 
 test('real settlements re-fetch provider details and validate entitlement',()=>{
  assert.match(pix,/api\.mercadopago\.com\/v1\/payments/);
- assert.match(pix,/payment\.external_reference/);
- assert.match(pix,/transaction_amount/);
+ assert.match(pix,/matchesPixIntent\(payment,intent\)/);
+ assert.match(pixProvider,/payment\?\.external_reference/);
+ assert.match(pixProvider,/transaction_amount/);
+ assert.ok(pix.indexOf('!matchesPixIntent(payment,intent)')<pix.indexOf('xrmovi_pix_settle'));
  assert.match(pix,/payment\.status!=="approved"/);
  assert.match(recurring,/xrmovi_checkout_settle/);
 });

@@ -1,7 +1,13 @@
 import {createClient} from "npm:@supabase/supabase-js@2.58.0";
 import {cancelPreapproval, preapprovalPath, isCancelled} from "./preapproval-transport.js";
 import {buildPixPaymentPayload} from "./pix-payment-payload.js";
-const ORIGINS=new Set(["https://frota.nospassa.com.br","https://www.frota.nospassa.com.br","https://xrmovi.com.br","https://www.xrmovi.com.br"]);
+import {DEFAULT_XRMOVI_COLLECTOR,isRecipientPixPayment,matchesPixIntent,isUnpaidTerminalPix} from "../_shared/xrmovi-pix-provider.js";
+const ORIGINS = new Set([
+  "https://frota.nospassa.com.br",
+  "https://www.frota.nospassa.com.br",
+  "https://xrmovi.com.br",
+  "https://www.xrmovi.com.br"
+]);
 function respond(data:unknown,status=200,origin=""){
  const headers:Record<string,string>={"content-type":"application/json; charset=utf-8","cache-control":"no-store","vary":"Origin"};
  if(ORIGINS.has(origin))headers["access-control-allow-origin"]=origin;
@@ -26,7 +32,9 @@ Deno.serve(async(req:Request)=>{
  const anon=Deno.env.get("SUPABASE_ANON_KEY")||"";
  const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
  const token=Deno.env.get("XRMOVI_MP_ACCESS_TOKEN")||"";
- if(!url||!anon||!serviceKey||!token.startsWith("APP_USR-")||Deno.env.get("XRMOVI_BILLING_ENABLED")!=="true")
+ const collectorId=Number(Deno.env.get("XRMOVI_MP_COLLECTOR_ID")||DEFAULT_XRMOVI_COLLECTOR);
+ if(!url||!anon||!serviceKey||!token.startsWith("APP_USR-")||Deno.env.get("XRMOVI_BILLING_ENABLED")!=="true"
+  ||!Number.isSafeInteger(collectorId)||collectorId<=0)
   return respond({error:"Pix temporariamente indisponível."},503,origin);
  const client=createClient(url,anon,{global:{headers:{Authorization:auth}},auth:{persistSession:false}});
  const backend=createClient(url,serviceKey,{auth:{persistSession:false}});
@@ -88,17 +96,51 @@ Deno.serve(async(req:Request)=>{
    if(error)throw Error(error.message);
    return data;
   };
+  const findPaymentId=async(intent:any)=>{
+   const created=Date.parse(String(intent.created_at||""));
+   if(!uuid.test(String(intent.id||""))||!Number.isFinite(created))return "";
+   const params=new URLSearchParams({sort:"date_created",criteria:"desc",range:"date_created",
+    external_reference:String(intent.id),begin_date:new Date(created-300000).toISOString(),
+    end_date:"NOW",limit:"2"});
+   const found=await mp("/v1/payments/search?"+params.toString());
+   const total=Number(found?.paging?.total);
+   if(total===0&&Array.isArray(found.results)&&found.results.length===0)return "";
+   const candidate=Array.isArray(found?.results)&&found.results.length===1?found.results[0]:null;
+   if(total!==1||!candidate||String(candidate.external_reference)!==String(intent.id)||!digits.test(String(candidate.id)))
+    throw Error("Há resultados inconclusivos para o Pix. Nenhuma nova cobrança foi aberta.");
+   return String(candidate.id);
+  };
+  const recordUnpaid=async(intent:any,payment:any)=>{
+   const {data:closed,error}=await backend.rpc("xrmovi_pix_record_unpaid",{
+    p_id:String(intent.id),p_payment:String(payment.id),p_amount:Number(intent.amount),
+    p_status:String(payment.status),p_status_detail:String(payment.status_detail||"")});
+   if(error)throw Error("Não foi possível registrar o encerramento do Pix.");
+   return {status:["expired","paid"].includes(String(closed))?closed:"failed"};
+  };
   const verify=async(intent:any)=>{
-   if(!intent?.payment_id||!digits.test(String(intent.payment_id)))return {status:"not_generated"};
-   const payment=await mp("/v1/payments/"+encodeURIComponent(String(intent.payment_id)));
-   if(String(payment.id)!==String(intent.payment_id)||String(payment.external_reference)!==String(intent.id)
-    ||payment.currency_id!=="BRL"||payment.payment_method_id!=="pix"
-    ||Math.abs(Number(payment.transaction_amount)-Number(intent.amount))>0.009||payment.live_mode===false)
-     throw Error("Pagamento não pertence ao pedido XRMOVI.");
+   const linkedId=String(intent?.payment_id||"");
+   if(linkedId&&!digits.test(linkedId))throw Error("Referência do Pix inválida.");
+   const paymentId=linkedId||await findPaymentId(intent);
+   if(!paymentId){
+    const expiry=Date.parse(String(intent.expires_at||""));
+    if(Number.isFinite(expiry)&&expiry<=Date.now())
+     return {status:"pending",message:"Aguardando confirmação do Mercado Pago sobre a tentativa anterior."};
+    return {status:"not_generated"};
+   }
+   const payment=await mp("/v1/payments/"+encodeURIComponent(paymentId));
+   if(!isRecipientPixPayment(payment,paymentId,collectorId)||!matchesPixIntent(payment,intent))
+    throw Error("Pagamento não pertence ao pedido XRMOVI.");
+   const amount=Number(intent.amount);
+   if(isUnpaidTerminalPix(payment.status))return recordUnpaid(intent,payment);
+   if(!linkedId){
+    const {data:recovered,error:recoverError}=await backend.rpc("xrmovi_pix_recover_reference",{
+     p_id:String(intent.id),p_payment:paymentId,p_amount:amount});
+    if(recoverError||recovered!==true)throw Error("Não foi possível recuperar a referência do Pix.");
+   }
    if(["refunded","charged_back"].includes(String(payment.status))){
-    const {error:reversedError}=await backend.rpc("xrmovi_pix_revoke",{
+    const {data:reversed,error:reversedError}=await backend.rpc("xrmovi_pix_revoke",{
      p_id:String(intent.id),p_payment:String(payment.id),p_status:String(payment.status)});
-    if(reversedError)throw Error("Falha ao registrar estorno.");
+    if(reversedError||reversed!==true)throw Error("Falha ao registrar estorno.");
     return {status:"failed",message:"Pagamento estornado ou contestado."};
    }
    if(payment.status==="approved"){
@@ -110,9 +152,8 @@ Deno.serve(async(req:Request)=>{
     return {status:"paid",paid_through:data?.paid_through||null};
    }
    const expiry=Date.parse(String(payment.date_of_expiration||intent.expires_at||""));
-   if(Number.isFinite(expiry)&&expiry<Date.now())return {status:"expired"};
-   if(["cancelled","rejected","refunded","charged_back"].includes(String(payment.status)))
-    return {status:"failed"};
+   if(Number.isFinite(expiry)&&expiry<=Date.now())
+    return {status:"pending",message:"Aguardando confirmação do Mercado Pago sobre o encerramento do Pix."};
    const pix=payment.point_of_interaction?.transaction_data||{};
    return {status:"pending",qr_code:String(pix.qr_code||""),qr_code_base64:String(pix.qr_code_base64||""),
     ticket_url:String(pix.ticket_url||""),expires_at:String(payment.date_of_expiration||intent.expires_at)};
@@ -121,9 +162,22 @@ Deno.serve(async(req:Request)=>{
    const intent=await getIntent();
    if(!intent)return respond({status:"no_payment",message:"Nenhum Pix emitido."},200,origin);
    if(intent.status==="paid")return respond({status:"paid"},200,origin);
-   if(intent.status==="failed"||intent.status==="expired")return respond({status:intent.status},200,origin);
+   if(intent.status==="expired")return respond({status:"expired"},200,origin);
+   if(["failed","refunded","charged_back"].includes(String(intent.status)))return respond({status:"failed"},200,origin);
    return respond(await verify(intent),200,origin);
   }
+  const current=await getIntent();
+  if(current&&["created","pending"].includes(String(current.status))){
+   const present=await verify(current);
+   if(present.status!=="not_generated")
+    return respond({...present,plan:current.plan,amount:current.amount,reused:true},200,origin);
+  }
+  const name=String(body?.payer_name||"").trim().replace(/\s+/g," ");
+  const cpf=String(body?.payer_cpf||"").replace(/\D/g,"");
+  if(name.length<5||name.length>120||!name.includes(" ")||!validCpf(cpf))
+   return respond({error:"Informe nome completo e CPF válido do pagador."},400,origin);
+  const email=String(userData.user.email||"");
+  if(!email)return respond({error:"Conta sem e-mail confirmado."},400,origin);
   // Never create a Pix while a live recurring authorization may charge the same account.
   const {data:previous,error:existingError}=await client.rpc("xrmovi_pix_existing_card",{p_company:cid});
   if(existingError)throw Error("Não foi possível verificar cobranças anteriores.");
@@ -136,7 +190,7 @@ Deno.serve(async(req:Request)=>{
     // Only the provider's exact checkout for this account may be cancelled.
     const sameCheckout=(item:any)=>String(item?.id)===providerId
       && String(item?.external_reference||"")===String(previous.id)
-      && Number(item?.collector_id)===10284642;
+      && Number(item?.collector_id)===collectorId;
     if(!sameCheckout(preapproval))
      return respond({error:"A assinatura anterior não corresponde à conta XRMOVI. Nenhum Pix foi emitido.",code:"CARD_CHECKOUT_PENDING"},409,origin);
     const cardStatus=String(preapproval.status||"");
@@ -186,31 +240,33 @@ Deno.serve(async(req:Request)=>{
    const present=await verify({id:prepared.id,payment_id:prepared.payment_id,amount:prepared.amount,expires_at:prepared.expires_at});
    return respond({...present,plan:prepared.plan,amount:prepared.amount,reused:true},200,origin);
   }
-  const name=String(body?.payer_name||"").trim().replace(/\s+/g," ");
-  const cpf=String(body?.payer_cpf||"").replace(/\D/g,"");
-  if(name.length<5||name.length>120||!name.includes(" ")||!validCpf(cpf))
-   return respond({error:"Informe nome completo e CPF válido do pagador."},400,origin);
+  if(prepared.reused===true&&Date.parse(String(prepared.expires_at))<=Date.now())
+   return respond({status:"pending",message:"Aguardando confirmação do Mercado Pago sobre a tentativa anterior."},200,origin);
   const [first,...last]=name.split(" ");
-  const email=String(userData.user.email||"");
-  if(!email)return respond({error:"Conta sem e-mail confirmado."},400,origin);
   const expiration=new Date(Date.now()+30*60*1000).toISOString();
   const payload=buildPixPaymentPayload({
     amount:prepared.amount,plan:prepared.plan,id:String(prepared.id),
     url,expiration,email,first,last:last.join(" "),cpf
   });
   const created=await mp("/v1/payments","POST",payload,String(prepared.id));
-  if(!digits.test(String(created.id))||created.payment_method_id!=="pix"
-   ||String(created.external_reference)!==String(prepared.id)
-   ||Math.abs(Number(created.transaction_amount)-Number(prepared.amount))>0.009)
+  const createdId=String(created?.id||"");
+  if(!digits.test(createdId))throw Error("Mercado Pago não devolveu a referência do Pix.");
+  const confirmed=isRecipientPixPayment(created,createdId,collectorId)&&matchesPixIntent(created,prepared)
+    ?created:await mp("/v1/payments/"+encodeURIComponent(createdId));
+  if(!isRecipientPixPayment(confirmed,createdId,collectorId)||!matchesPixIntent(confirmed,prepared))
     throw Error("Mercado Pago devolveu um pagamento divergente.");
+  if(isUnpaidTerminalPix(confirmed.status))
+   return respond({...await recordUnpaid(prepared,confirmed),plan:prepared.plan,amount:prepared.amount},200,origin);
   const {data:attached,error:attachError}=await backend.rpc("xrmovi_pix_attach",{
-   p_id:String(prepared.id),p_payment:String(created.id),p_expires:String(created.date_of_expiration||expiration)});
-  if(attachError||attached!==true)throw Error("Não foi possível registrar o Pix. Consulte o suporte antes de tentar novamente.");
-  const pix=created.point_of_interaction?.transaction_data||{};
+   p_id:String(prepared.id),p_payment:createdId,p_expires:String(confirmed.date_of_expiration||expiration)});
+  if(attachError)throw Error("Não foi possível registrar o Pix. Consulte o suporte antes de tentar novamente.");
+  if(attached!==true||["approved","refunded","charged_back"].includes(String(confirmed.status)))
+   return respond({...await verify({...prepared,payment_id:createdId}),plan:prepared.plan,amount:prepared.amount},200,origin);
+  const pix=confirmed.point_of_interaction?.transaction_data||{};
   if(!pix.qr_code)throw Error("Pix criado mas sem código. Use 'Verificar Pix' para retomar.");
   return respond({status:"pending",plan:prepared.plan,amount:prepared.amount,
     qr_code:String(pix.qr_code),qr_code_base64:String(pix.qr_code_base64||""),
-    ticket_url:String(pix.ticket_url||""),expires_at:String(created.date_of_expiration||expiration)},200,origin);
+    ticket_url:String(pix.ticket_url||""),expires_at:String(confirmed.date_of_expiration||expiration)},200,origin);
  }catch(error){
   return respond({error:error instanceof Error?error.message:"Falha no Pix."},502,origin);
  }
