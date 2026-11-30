@@ -26,6 +26,8 @@ begin
     (owner_id, 'selection@example.invalid', now()), (outsider, 'selection-outsider@example.invalid', now());
   insert into xrmovi.billing_accounts(owner_id, plan_code, status)
     values (owner_id, 'pro', 'active') returning id into account_id;
+  insert into xrmovi.manual_access_grants(account_id, valid_until, reason, granted_by)
+    values (account_id, now() + interval '1 day', 'Validação sintética', owner_id);
   insert into xrmovi.companies(name) values ('Seleção — primeira empresa') returning id into first_company;
   insert into xrmovi.companies(name) values ('Seleção — segunda empresa') returning id into second_company;
   insert into xrmovi.account_companies values (account_id, first_company), (account_id, second_company);
@@ -49,6 +51,7 @@ begin
       values (first_company, 'Motorista 1'), (first_company, 'Motorista 2'),
         (first_company, 'Motorista 3'), (first_company, 'Motorista 4') returning id
   ) select array_agg(id order by id) into free_driver_ids from fixtures;
+  update xrmovi.manual_access_grants g set revoked_at = now() where g.granted_by = owner_id;
 
   snapshot := jsonb_build_object(
     'companies', (select jsonb_agg(c order by c.id) from xrmovi.companies c),
