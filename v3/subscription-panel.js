@@ -76,6 +76,14 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  .xrm-billing .xrm-bill-fleet-calc{display:grid;gap:12px}
  .xrm-billing .xrm-bill-fleet-calc input[type=range]{width:100%;accent-color:#54e0ad}
  .xrm-billing .xrm-bill-fleet-calc p{color:#b9d4de;font-size:12px;margin:0}
+
+ .xrm-billing header h2{color:inherit!important}
+ .xrm-billing :is(.xrm-group,.xrm-plan-hero,.xrm-quota,.xrm-company-card,.xrm-plan-preview,.xrm-cancel-section){color:#f4faff!important;color-scheme:dark}
+ .xrm-billing :is(.xrm-group,.xrm-plan-hero,.xrm-quota,.xrm-company-card,.xrm-plan-preview,.xrm-cancel-section) :is(h2,h3,h4,b,strong,label){color:#f4faff!important}
+ .xrm-billing :is(.xrm-group,.xrm-plan-hero,.xrm-quota,.xrm-company-card,.xrm-plan-preview,.xrm-cancel-section) :is(p,small,.preview-item span,.xrm-plan-details){color:#d0e4ef!important}
+ .xrm-billing .xrm-group{background:#0b273b!important}.xrm-billing .xrm-company-card{background:#13364b!important}.xrm-billing .xrm-quota{background:#102c41!important}.xrm-billing .xrm-plan-preview{background:#123d49!important}.xrm-billing .xrm-plan-hero{background:#12354a!important}.xrm-billing .xrm-cancel-section{background:#102d3c!important}
+ .xrm-billing :is(input,select){background:#0b2032!important;color:#fff!important}.xrm-billing input::placeholder{color:#a9c7d7!important}
+ .xrm-billing header{color:var(--text-color,inherit)}
  `;document.head.append(css);
  root.innerHTML=`
  <div class="xrm-billing">
