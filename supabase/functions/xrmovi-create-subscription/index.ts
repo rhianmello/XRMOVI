@@ -80,13 +80,18 @@ Deno.serve(async(req:Request)=>{
   }
   const payload=await req.json();
   const cid=String(payload?.company_id||""),chosen=String(payload?.plan||"");
-  if(!/^[0-9a-f-]{36}$/i.test(cid)||!(["start","pro","business","advanced"].includes(chosen)||(/^fleet_([5-9]|[1-9]\d|100)$/.test(chosen))))
+  const knownPlan=["start","pro","business","advanced"].includes(chosen)
+   || /^fleet_([5-9]|[1-9]\d|100)$/.test(chosen)
+   || /^freemium_pro_([5-9]|[1-9]\d|100)$/.test(chosen);
+  if(!/^[0-9a-f-]{36}$/i.test(cid)||!knownPlan)
     return json({error:"Dados inválidos."},400,outputOrigin);
   const {data:intent,error:intentError}=await authClient.rpc("xrmovi_checkout_prepare",{cid,chosen_plan:chosen});
   if(intentError)throw new Error(intentError.message);
 
   const price=Number(intent.amount_brl);
   if(!Number.isFinite(price)||price<=0)throw new Error("Preço inválido no cadastro.");
+  const plan=String(intent.plan||"");
+  if(plan!==chosen)throw new Error("A assinatura reservada não corresponde ao plano confirmado.");
   const intentId=String(intent.intent_id);
   // Already associated with Mercado Pago: retrieve the same checkout; do not create another.
   if(intent.provider_subscription_id){
@@ -119,7 +124,7 @@ Deno.serve(async(req:Request)=>{
    headers:{...mpHeaders,"Content-Type":"application/json","X-Idempotency-Key":intentId},
    signal:AbortSignal.timeout(15000),
    body:JSON.stringify({
-    reason:"XRMOVI — Plano "+chosen,
+    reason:plan.startsWith("freemium_pro_")?"XRMOVI Pro — até "+plan.slice("freemium_pro_".length)+" veículos":"XRMOVI — Plano "+plan,
     external_reference:intentId,
     payer_email:String(intent.payer_email),
     auto_recurring:{frequency:1,frequency_type:"months",transaction_amount:price,currency_id:"BRL"},
