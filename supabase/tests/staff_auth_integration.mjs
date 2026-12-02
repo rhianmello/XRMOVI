@@ -46,6 +46,13 @@ export async function runStaffAuthIntegration({ authUrl, restUrl, serviceToken, 
     { company_name: 'Frota de homologação' }), 'cadastro Free');
   const company = registered.company_id;
   assert.equal(succeeded(await rpc('xrmovi_access_status', ownerLogin.access_token, { cid: company }), 'acesso Free').tier, 'free');
+  const renamed = succeeded(await rpc('xrmovi_company_name_save', ownerLogin.access_token,
+    { cid: company, p_name: '  Frota Free de homologação  ' }), 'edição do nome no Free');
+  assert.equal(renamed.name, 'Frota Free de homologação');
+  const freeOverview = succeeded(await rpc('xrmovi_account_overview', ownerLogin.access_token, { cid: company }), 'Minha assinatura Free');
+  assert.equal(freeOverview.effective_access.tier, 'free');
+  assert.equal(freeOverview.effective_access.limits.vehicles, 3);
+  assert.equal((await rpc('xrmovi_team_list', ownerLogin.access_token, { cid: company })).value?.code, '42501');
   succeeded(await rpc('xrmovi_start_trial', ownerLogin.access_token, { cid: company }), 'ativação do teste');
 
   const edgeFile = new URL('../functions/xrmovi-staff-access/index.ts', import.meta.url);
@@ -105,6 +112,8 @@ export async function runStaffAuthIntegration({ authUrl, restUrl, serviceToken, 
   assert.equal(succeeded(await rpc('xrmovi_staff_credentials_status', second.access_token), 'nova sessão').ready, true);
   succeeded(await rpc('xrmovi_my_vehicles', second.access_token, { cid: company }), 'leitura autorizada');
   assert.equal((await rpc('xrmovi_drivers_list', second.access_token, { cid: company })).value?.code, '42501');
+  assert.equal((await rpc('xrmovi_account_overview', second.access_token, { cid: company })).value?.code, '42501');
+  assert.equal((await rpc('xrmovi_team_list', second.access_token, { cid: company })).value?.code, '42501');
 
   const link = { cid: company, p_user: second.user.id };
   succeeded(await rpc('xrmovi_staff_presence_ping', second.access_token, { p_company: company }), 'presença online');
@@ -144,6 +153,10 @@ export async function runStaffAuthIntegration({ authUrl, restUrl, serviceToken, 
     { company_name: 'Empresa independente' }), 'segunda empresa de homologação').company_id;
   assert.equal((await rpc('xrmovi_my_vehicles', independent.access_token, { cid: company })).value?.code, '42501');
   assert.equal((await rpc('xrmovi_access_status', ownerLogin.access_token, { cid: secondCompany })).value?.code, '42501');
+  assert.equal((await rpc('xrmovi_account_add_member', ownerLogin.access_token, {
+    cid: company, member_email: independentEmail, member_role: 'driver',
+  })).value?.code, '42501');
+  assert.equal((await rpc('xrmovi_my_vehicles', independent.access_token, { cid: company })).value?.code, '42501');
   const invitation = succeeded(await callEdge(ownerLogin.access_token, {
     action: 'enroll', company_id: company, email: independentEmail, full_name: 'Identidade independente',
     role: 'collaborator', status: 'active', permissions: [{ module: 'vehicles', operation: 'view' }],
