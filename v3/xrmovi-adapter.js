@@ -12,9 +12,11 @@ import { transferPrivateObject } from './storage-transfer.js?v=20261113-6b-1';
 import { printFuelEvidenceReport } from './finance-receipts-report.js?v=20261105-liter-audit-2';
 import { analyzeFuelQuality, litersMissing } from './fuel-quality.js?v=20261105-liter-audit-1';
 import { setupTrafficFines } from './fines-module.js?v=20261106-fines-1';
+import { createStaffAccess } from './staff-access.js?v=20261202-staff-1';
 let branding;
 let mileage=null;
 let subscriptionPanel=null;
+let staffAccess=null,accessContext=null;
 let lastAccessState=null;
 const trialCountdown=setupTrialCountdown({onExpire:()=>void checkSubscriptionAccess()});
 let trafficFines=null;
@@ -161,11 +163,14 @@ async function checkSubscriptionAccess(){
  }
  await load();
 }
-async function xrmLogout(){
- if(!sb){window.location.replace(new URL('../?login=1',location.href));return;}
- const {error}=await sb.auth.signOut();
- if(error){msg('Não foi possível encerrar a sessão: '+error.message);return;}
- window.location.replace(new URL('../?login=1',location.href));
+async function xrmLogout({passwordChanged=false}={}){
+ const destination=new URL('../?login=1',location.href);
+ if(passwordChanged)destination.searchParams.set('staff_password','changed');
+ if(sb){
+  const {error}=await sb.auth.signOut(passwordChanged?{scope:'local'}:undefined);
+  if(error&&!passwordChanged){msg('Não foi possível encerrar a sessão: '+error.message);return;}
+ }
+ window.location.replace(destination);
 }
 for(const id of ['xrm-fleet-logout','xrm-fleet-logout-mobile'])el(id)?.addEventListener('click',()=>void xrmLogout());
 async function init({skipWizard=false,companyId=null}={}){
@@ -178,8 +183,37 @@ async function init({skipWizard=false,companyId=null}={}){
     sessionEmail.textContent=data.user.email||'';
     sessionEmail.hidden=!data.user.email;
   }
+  const managed=Boolean(data.user.app_metadata?.xrmovi_staff_managed_company_id);
+  try {
+   accessContext=await rpc('app_access_context');
+  } catch (error) {
+   if(managed||error.code!=='PGRST202')throw error;
+   accessContext=null;
+  }
+  if(accessContext?.credentials?.password_change_required){
+   login.hidden=true;
+   staffAccess.showPassword({expired:accessContext.credentials.expired,email:data.user.email});
+   return;
+  }
+  if(managed&&accessContext?.credentials?.ready!==true){
+   login.hidden=true;
+   staffAccess.showUnavailable();
+   return;
+  }
   companies=await rpc('my_companies');
-  if(!companies?.length){showCompanyOnboarding();return}
+  const invites=accessContext?await rpc('staff_my_invites'):null;
+  if(!companies?.length){
+   if(Array.isArray(invites)&&invites.length){
+    login.hidden=true;
+    staffAccess.showInvites(invites,{standAlone:true});
+   }else if(managed||accessContext?.companies?.length){
+    login.hidden=true;
+    staffAccess.showUnavailable();
+   }else showCompanyOnboarding();
+   return;
+  }
+  staffAccess.closeGate();
+  staffAccess.showInvites(Array.isArray(invites)?invites:[]);
   company=companies.find(c=>c.id===companyId)||companies.find(c=>c.name.includes('DEMONSTRAÇÃO'))||companies[0];
   if(!skipWizard&&company.role==='owner'){
    const access=await rpc('access_status',{cid:company.id});
@@ -1516,6 +1550,11 @@ async function startXrmovi(){
   const config=await response.json();
   if(!config?.supabaseUrl||!config?.supabaseAnonKey)throw Error('Configuração do Supabase incompleta.');
   sb=createClient(config.supabaseUrl,config.supabaseAnonKey);
+  staffAccess=createStaffAccess({
+   client:sb,rpc,
+   onAccept:id=>init({skipWizard:true,companyId:id}),
+   onExit:xrmLogout
+  });
   branding=createCompanyBranding({
    client:sb,getCompany:()=>company,
    onSave:(id,data)=>{

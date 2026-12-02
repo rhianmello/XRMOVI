@@ -2,6 +2,9 @@ import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 const form=document.getElementById('xrm-public-auth'),msg=document.getElementById('xrm-auth-message'),submit=document.getElementById('xrm-auth-submit'),confirm=document.getElementById('xrm-confirm-row'),forgot=document.getElementById('xrm-auth-forgot'),passwordRow=document.getElementById('xrm-password-row');
 let mode='signin';
 const dashboard=new URL('/v3/',location.origin).href;
+if(new URLSearchParams(location.search).get('staff_password')==='changed'){
+ msg.textContent='Senha alterada. Entre com a nova senha para acessar o XRMOVI.';
+}
 for(const button of document.querySelectorAll('[data-auth-mode]'))button.addEventListener('click',()=>{
  mode=button.dataset.authMode;
  document.querySelectorAll('[data-auth-mode]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-selected',String(b===button))});
