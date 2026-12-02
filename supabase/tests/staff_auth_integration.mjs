@@ -94,6 +94,11 @@ export async function runStaffAuthIntegration({ authUrl, restUrl, serviceToken, 
     role: 'collaborator', status: 'active', permissions: [{ module: 'vehicles', operation: 'view' }],
   }), 'cadastro do funcionário');
   assert.equal(enrolled.status, 'created');
+  const directory = () => rpc('xrmovi_staff_list', ownerLogin.access_token, { cid: company });
+  const listed = succeeded(await directory(), 'diretório da equipe');
+  assert.equal(listed[0]?.password_change_required, true);
+  assert.equal(listed[0]?.can_reissue, true);
+  assert.ok(!JSON.stringify(listed).includes(enrolled.temporary_password));
   const temporary = enrolled.temporary_password;
   const first = succeeded(await signIn(staffEmail, temporary), 'login real com senha temporária');
   const firstState = succeeded(await rpc('xrmovi_staff_credentials_status', first.access_token), 'estado temporário');
@@ -125,8 +130,14 @@ export async function runStaffAuthIntegration({ authUrl, restUrl, serviceToken, 
     { p_company: company }), 'monitoramento após saída');
   assert.equal(presence.find(row => row.user_id === second.user.id)?.online, false);
   assert.ok(presence.find(row => row.user_id === second.user.id)?.last_seen_at);
-  succeeded(await rpc('xrmovi_staff_set_access', ownerLogin.access_token, {
-    ...link, p_role: 'collaborator', p_permissions: [{ module: 'drivers', operation: 'view' }],
+  const rejectedEdit = await rpc('xrmovi_staff_update', ownerLogin.access_token, {
+    ...link, p_name: 'Nome indevido', p_job_title: null, p_role: 'owner', p_permissions: [],
+  });
+  assert.ok(rejectedEdit.status >= 400);
+  assert.equal(succeeded(await directory(), 'rollback da edição')[0]?.full_name, 'Funcionário de homologação');
+  succeeded(await rpc('xrmovi_staff_update', ownerLogin.access_token, {
+    ...link, p_name: 'Funcionário de homologação', p_job_title: 'Frota', p_role: 'collaborator',
+    p_permissions: [{ module: 'drivers', operation: 'view' }],
   }), 'alteração de permissão com sessão ativa');
   assert.equal((await rpc('xrmovi_my_vehicles', second.access_token, { cid: company })).value?.code, '42501');
   succeeded(await rpc('xrmovi_drivers_list', second.access_token, { cid: company }), 'novo direito na mesma sessão');
