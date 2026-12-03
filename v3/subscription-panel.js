@@ -22,6 +22,10 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  .xrm-billing .xrm-plan-pill{font-size:11px;letter-spacing:.2px;color:#60e5bf;border:1px solid #367e79;border-radius:99px;padding:6px 12px}
  .xrm-billing .xrm-plan-hero strong{font-size:26px;color:#f2fbff}
  .xrm-billing .xrm-plan-details{font-size:12px;color:#b8d2df;margin-top:12px}
+ .xrm-bill-history summary{cursor:pointer;font-weight:700}
+ .xrm-bill-history ul{display:grid;gap:8px;padding:0;list-style:none}
+ .xrm-bill-history li{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;padding-block:8px;border-bottom:1px solid currentColor}
+ .xrm-bill-history-actions{display:flex;gap:8px;flex-wrap:wrap}
  .xrm-billing .xrm-quotas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
  .xrm-billing .xrm-plan-selection{grid-column:1/-1}
  .xrm-billing .xrm-plan-compare-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,.85fr);gap:16px;align-items:start}
@@ -133,6 +137,16 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    <section class="xrm-group"><h3>Equipe</h3><p class="xrm-info">Gerencie funcionários, permissões e presença no painel de equipe.</p><button id="xrm-bill-open-team" type="button" class="secondary">Abrir Usuários e Permissões</button></section>
    <section class="xrm-group xrm-plan-selection"><h3>Capacidade da frota · valor por veículo</h3><div class="xrm-plan-compare-layout"><form id="xrm-bill-plan-form"><div data-fleet-calculator class="xrm-bill-fleet-calc"><label>Veículos contratados</label><div class="xrm-bill-counter"><button type="button" data-fleet-minus aria-label="Reduzir veículos">−</button><input name="vehicles" type="number" data-fleet-count value="5" min="1" max="100" inputmode="numeric"><button type="button" data-fleet-plus aria-label="Adicionar veículos">+</button></div><input type="range" min="5" max="100" data-fleet-slider value="5" aria-label="Selecionar quantidade de veículos"><p>Base até 5 veículos: R$ 19,90 + <strong data-fleet-extra>0</strong> adicionais = <strong data-fleet-price>R$ 19,90</strong>/mês. <small data-fleet-tier-detail>Até 5 veículos: R$ 19,90/mês</small></p><input name="plan" type="hidden" value="fleet_5"></div><button type="submit" id="xrm-plan-change-request">Solicitar mudança de plano</button><button type="button" class="secondary" id="xrm-bill-checkout">Pagar com Mercado Pago</button></form><aside class="xrm-plan-preview" aria-label="Capacidade do plano escolhido" aria-live="polite"><div class="preview-head"><strong id="xrm-plan-preview-title">Carregando plano…</strong><b id="xrm-plan-preview-price">—</b></div><div class="preview-grid" id="xrm-plan-preview-limits"></div><p class="preview-note">A quantidade contratada é compartilhada entre empresas; contratos são opcionais.</p></aside></div><div class="xrm-feedback" id="xrm-bill-plan-feedback" role="status"></div><p class="xrm-info">O preço depende dos veículos contratados; mudanças em assinaturas pagas exigem confirmação antes de novas cobranças.</p></section>
   </div>
+  <details id="xrm-bill-history" class="xrm-group xrm-bill-history">
+    <summary>Histórico da assinatura</summary>
+    <p id="xrm-bill-history-status" role="status"></p>
+    <ul aria-label="Eventos da assinatura"></ul>
+    <div class="xrm-bill-history-actions">
+      <button type="button" class="secondary" data-history-step="-20" hidden>Mais recentes</button>
+      <button type="button" class="secondary" data-history-step="20" hidden>Mais antigos</button>
+      <button type="button" class="secondary" data-history-retry hidden>Tentar novamente</button>
+    </div>
+  </details>
   <section id="xrm-bill-cancel-section" class="xrm-cancel-section" hidden>
     <h3>Renovação da assinatura</h3>
     <p id="xrm-bill-cancel-summary"></p>
@@ -161,6 +175,57 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  });
  fleetCalculator?.setCount(5);
  const feedback=(id,message,error=false)=>{const node=root.querySelector('#'+id);if(node){node.textContent=message;node.classList.toggle('xrm-error',error)}};
+ const history=root.querySelector('#xrm-bill-history');
+ const historyList=history.querySelector('ul');
+ const previousHistory=history.querySelector('[data-history-step="-20"]');
+ const nextHistory=history.querySelector('[data-history-step="20"]');
+ const retryHistory=history.querySelector('[data-history-retry]');
+ const historyLabels={
+  card_confirmed:'Pagamento com cartão confirmado',pix_confirmed:'Pagamento Pix confirmado',
+  pix_refunded:'Pix estornado',pix_charged_back:'Pix contestado',
+  trial_started:'Teste Pro iniciado',trial_ended:'Período de teste encerrado',
+  recurring_canceled:'Renovação automática cancelada'
+ };
+ let historyRequest=0,historyOffset=0;
+ async function loadHistory(offset=0){
+  const company=getCompany();
+  if(company?.role!=='owner'||!history.open)return;
+  const version=++historyRequest;
+  historyOffset=offset;
+  historyList.replaceChildren();
+  previousHistory.hidden=nextHistory.hidden=retryHistory.hidden=true;
+  feedback('xrm-bill-history-status','Carregando histórico…');
+  try{
+   const {data,error}=await client.rpc('xrmovi_subscription_history',{cid:company.id,p_offset:offset});
+   if(version!==historyRequest||company.id!==getCompany()?.id)return;
+   if(error||!Array.isArray(data?.events))throw error||Error('Resposta indisponível');
+   for(const event of data.events){
+    const row=document.createElement('li');
+    const label=document.createElement('strong');
+    const details=document.createElement('span');
+    label.textContent=historyLabels[event.kind]||'Evento da assinatura';
+    details.textContent=event.amount_brl==null?formatDate(event.occurred_at):
+      formatDate(event.occurred_at)+' · '+money(event.amount_brl);
+    row.append(label,details);
+    historyList.append(row);
+   }
+   previousHistory.hidden=offset===0;
+   nextHistory.hidden=!data.has_more;
+   feedback('xrm-bill-history-status',data.events.length?'Página '+(offset/20+1):'Nenhum evento disponível.');
+  }catch{
+   if(version!==historyRequest||company.id!==getCompany()?.id)return;
+   feedback('xrm-bill-history-status','Não foi possível consultar o histórico.',true);
+   previousHistory.hidden=offset===0;
+   retryHistory.hidden=false;
+  }
+ }
+ history.addEventListener('toggle',()=>{
+  if(history.open)void loadHistory();
+  else {historyRequest++;historyList.replaceChildren();}
+ });
+ previousHistory.onclick=()=>void loadHistory(historyOffset-20);
+ nextHistory.onclick=()=>void loadHistory(historyOffset+20);
+ retryHistory.onclick=()=>void loadHistory(historyOffset);
  const trialButton=root.querySelector('#xrm-bill-start-trial');
  trialButton.onclick=async()=>{
   const base=getCompany();
@@ -569,6 +634,8 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  }
 
  async function refresh(){
+  historyRequest++;
+  historyList.replaceChildren();
   const base=getCompany();if(!base||base.role!=='owner')return;
   const rid=++request;
   feedback('xrm-bill-feedback','Atualizando sua assinatura...');
@@ -577,6 +644,7 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    if(rid!==request)return;
    if(error)throw error;
    render(data);
+   if(history.open)void loadHistory();
    const checkoutReturn=new URLSearchParams(location.search).has('preapproval_id');
    if((!data?.effective_access||checkoutReturn)&&['pending','trial'].includes(data?.status)&&!checkedAfterReturn.has(base.id)){
     checkedAfterReturn.add(base.id);

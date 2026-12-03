@@ -44,6 +44,8 @@ async function open({ expired = false, invitation = false, free = false, width =
         if (name === 'xrmovi_account_overview') return { data: { effective_access: effective, owner: true,
           plan: 'XRMOVI Pro', plan_code: 'freemium_pro_5', vehicle_limit: 5, status: 'pending', price_brl: 29.9,
           companies: [{ ...company, vehicles: 1, users: 1, contracts: 0 }] } };
+        if (name === 'xrmovi_subscription_history') return { data: { events: [{ kind: args.p_offset ? 'trial_started' : 'pix_confirmed',
+          occurred_at: '2026-12-01T12:00:00Z', amount_brl: args.p_offset ? null : 29.9 }], has_more: !args.p_offset } };
         if (name === 'xrmovi_basic_history') return { data: { records: [{ id: 'h1', kind: 'fuel',
           event_date: '2026-12-03', plate: 'TEST001', amount: 120, description: 'Abastecimento local' }], next_cursor: null } };
         if (name === 'xrmovi_my_vehicles') return { data: [{ id: 'v1', plate: 'TEST001', status: 'Ativo' }] };
@@ -176,5 +178,27 @@ test('Free opens records and displays Pro benefits with accessible billing cards
     } finally {
       await page.close();
     }
+  }
+});
+
+test('subscription history loads on demand and changes pages on mobile', async () => {
+  const { page, errors } = await open({ free: true, dark: true });
+  try {
+    await page.waitForFunction(() => document.body.dataset.xrmTier === 'free');
+    await page.getByRole('button', { name: 'Abrir menu de ações e módulos' }).click();
+    await page.locator('.xrm-mobile-more-links [data-mobile-view="subscription"]').click();
+    await page.getByText('Gratuito permanente', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => staffAccessTest.requests.some(([name]) => name === 'xrmovi_subscription_history')), false);
+    await page.getByText('Histórico da assinatura', { exact: true }).click();
+    await page.getByText('Pagamento Pix confirmado', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mais antigos' }).click();
+    await page.getByText('Teste Pro iniciado', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mais recentes' }).click();
+    await page.getByText('Pagamento Pix confirmado', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => staffAccessTest.requests
+      .filter(([name]) => name === 'xrmovi_subscription_history').map(([, args]) => args.p_offset)), [0, 20, 0]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
   }
 });
