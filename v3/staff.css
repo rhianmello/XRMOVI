@@ -52,13 +52,92 @@
 .fleet-page .xrm-staff-invitations { margin: 12px 0; }
 .fleet-page .xrm-staff-invitation p { flex-basis: 100%; }
 .fleet-page .xrm-staff-invitation strong { overflow-wrap: anywhere; }
+.fleet-page #xrm-staff-nav[hidden] { display: none !important; }
+.fleet-page #xrm-staff-panel, .fleet-page .xrm-staff-dialog {
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 24px);
+}
+.fleet-page .xrm-staff-dialog:not([open]) { display: none; }
+.fleet-page .xrm-staff-dialog {
+  width: min(740px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: auto;
+  border: 1px solid var(--line, #b7c9da);
+  border-radius: 16px;
+  color: var(--text, #142b42);
+  background: var(--surface, #fff);
+}
+.fleet-page .xrm-staff-dialog::backdrop { background: #08192dd1; }
+.fleet-page .xrm-staff-dialog-header, .fleet-page .xrm-staff-row {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.fleet-page .xrm-staff-dialog-header { justify-content: space-between; align-items: center; }
+.fleet-page .xrm-staff-dialog-header h2, .fleet-page .xrm-staff-dialog p { margin: 0; }
+.fleet-page #xrm-staff-panel :is(.xrm-staff-row label) { display: grid; gap: 5px; min-width: 130px; }
+.fleet-page .xrm-staff-filters > label:first-child { flex: 1 1 190px; }
+.fleet-page .xrm-staff-permissions, .fleet-page .xrm-staff-permission-group {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line, #b7c9da);
+  border-radius: 10px;
+}
+.fleet-page .xrm-staff-permission-list, .fleet-page .xrm-staff-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+  margin-block: 8px;
+}
+.fleet-page .xrm-staff-permission-group label { display: flex; gap: 7px; align-items: center; min-height: 32px; }
+.fleet-page .xrm-staff-permission-group input { width: 16px; height: 16px; flex: none; }
+.fleet-page .xrm-staff-stats > div {
+  display: grid;
+  gap: 5px;
+  background: var(--surface-2, #f4f8fb);
+  border: 1px solid var(--line, #b7c9da);
+  border-radius: 10px;
+  padding: 12px;
+}
+.fleet-page .xrm-staff-stats strong { font-size: 1.35rem; }
+.fleet-page .xrm-staff-table-wrap { max-width: 100%; overflow: auto; }
+.fleet-page .xrm-staff-table { width: 100%; border-collapse: collapse; text-align: left; }
+.fleet-page .xrm-staff-table :is(th, td) { padding: 10px; border-bottom: 1px solid var(--line, #b7c9da); vertical-align: top; }
+.fleet-page .xrm-staff-table small { display: block; overflow-wrap: anywhere; }
+.fleet-page .xrm-staff-table td:last-child { min-width: 150px; }
+.fleet-page .xrm-staff-table .fleet-button { margin: 2px; padding-inline: 7px; min-height: 38px; font-size: .83rem; }
+.fleet-page .xrm-staff-badge { display: inline-block; padding: 3px 7px; border-radius: 7px; color: #263c4e; background: #eaf0f3; }
+.fleet-page .xrm-staff-badge:is(.online, .active) { color: #13583d; background: #d9f4e7; }
+.fleet-page .xrm-staff-badge:is(.blocked, .expired) { color: #8c2733; background: #ffe6e8; }
+.fleet-page .xrm-staff-badge.first { color: #694319; background: #fff0cf; }
+.fleet-page .xrm-staff-secret, .fleet-page .xrm-staff-event {
+  padding: 12px;
+  border: 1px solid var(--line, #b7c9da);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.fleet-page .xrm-staff-event + .xrm-staff-event { margin-top: 7px; }
+@media (max-width: 680px) {
+  .fleet-page .xrm-staff-table :is(table, tbody, tr, td) { display: block; }
+  .fleet-page .xrm-staff-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fleet-page .xrm-staff-table tr { border: 1px solid var(--line, #b7c9da); border-radius: 10px; margin: 10px 0; }
+  .fleet-page .xrm-staff-table td { overflow-wrap: anywhere; }
+  .fleet-page .xrm-staff-table td::before { content: attr(data-label); display: block; font-weight: 700; margin-bottom: 3px; }
+  .fleet-page .xrm-staff-table td:last-child { border: 0; }
+}
 @media (prefers-color-scheme: dark) {
-  .fleet-page .xrm-staff-gate, .fleet-page .xrm-staff-invitations {
+  .fleet-page .xrm-staff-gate, .fleet-page .xrm-staff-invitations,
+  .fleet-page .xrm-staff-dialog, .fleet-page #xrm-staff-panel {
     --surface: #102338;
+    --surface-2: #19334d;
     --bg: #081523;
     --text: #edf7ff;
     --muted: #afc5d6;
     --line: #3b5268;
     color-scheme: dark;
   }
+  .fleet-page #xrm-staff-panel { color: var(--text); background: var(--surface); }
 }

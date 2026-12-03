@@ -4,7 +4,7 @@ import {createPaymentEmailNotice} from './payment-email-notice.js?v=20261105-pla
 import {renewalNotice} from './renewal-reminder.js?v=20261103-reminders-2';
 // XRMOVI | Central de assinatura — todas as gravações passam por RPCs autenticadas.
 // Nunca decide cotas pelo navegador: o banco aplica regras nas inserções.
-export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDataChanged}){
+export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDataChanged,onOpenTeam}){
  const root=document.getElementById('xrm-subscription-content');
  const nav=document.getElementById('xrm-subscriptions-nav');
  if(!root)return {refresh:async()=>{}};
@@ -96,7 +96,7 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
   <div class="xrm-actions-grid">
    <section class="xrm-group"><h3>Adicionar empresa</h3><form id="xrm-bill-company-form"><label>Nome da nova empresa<input name="company" required minlength="2" maxlength="160" placeholder="Ex.: Empresa de Transportes"></label><button type="submit">Cadastrar empresa</button></form><div class="xrm-feedback" id="xrm-bill-company-feedback" role="status"></div></section>
    <section class="xrm-group"><h3>Criar contrato</h3><form id="xrm-bill-contract-form"><label>Empresa<select name="company" required id="xrm-bill-contract-company"></select></label><label>Contrato<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Contrato Obra 02"></label><label>Cliente (opcional)<input name="client" maxlength="160"></label><label>Código (opcional)<input name="code" maxlength="60"></label><button type="submit" class="secondary">Adicionar contrato</button></form><div class="xrm-feedback" id="xrm-bill-contract-feedback" role="status"></div></section>
-   <section class="xrm-group"><h3>Adicionar usuário</h3><form id="xrm-bill-member-form"><label>Empresa<select name="company" required id="xrm-bill-member-company"></select></label><label>E-mail cadastrado e confirmado<input type="email" name="email" required autocomplete="off" placeholder="usuario@empresa.com.br"></label><label>Permissão<select name="role"><option value="manager">Gestor</option><option value="driver">Motorista</option></select></label><button type="submit" class="secondary">Vincular usuário</button></form><div class="xrm-feedback" id="xrm-bill-member-feedback" role="status"></div><p class="xrm-info">O usuário precisa ter conta confirmada no XRMOVI. O número de usuários é independente do número de empresas.</p></section>
+   <section class="xrm-group"><h3>Equipe</h3><p class="xrm-info">Gerencie funcionários, permissões e presença no painel de equipe.</p><button id="xrm-bill-open-team" type="button" class="secondary">Abrir Usuários e Permissões</button></section>
    <section class="xrm-group xrm-plan-selection"><h3>Capacidade da frota · valor por veículo</h3><div class="xrm-plan-compare-layout"><form id="xrm-bill-plan-form"><div data-fleet-calculator class="xrm-bill-fleet-calc"><label>Veículos contratados</label><div class="xrm-bill-counter"><button type="button" data-fleet-minus aria-label="Reduzir veículos">−</button><input name="vehicles" type="number" data-fleet-count value="5" min="1" max="100" inputmode="numeric"><button type="button" data-fleet-plus aria-label="Adicionar veículos">+</button></div><input type="range" min="5" max="100" data-fleet-slider value="5" aria-label="Selecionar quantidade de veículos"><p>Base até 5 veículos: R$ 19,90 + <strong data-fleet-extra>0</strong> adicionais = <strong data-fleet-price>R$ 19,90</strong>/mês. <small data-fleet-tier-detail>Até 5 veículos: R$ 19,90/mês</small></p><input name="plan" type="hidden" value="fleet_5"></div><button type="submit" id="xrm-plan-change-request">Solicitar mudança de plano</button><button type="button" class="secondary" id="xrm-bill-checkout">Pagar com Mercado Pago</button></form><aside class="xrm-plan-preview" aria-label="Capacidade do plano escolhido" aria-live="polite"><div class="preview-head"><strong id="xrm-plan-preview-title">Carregando plano…</strong><b id="xrm-plan-preview-price">—</b></div><div class="preview-grid" id="xrm-plan-preview-limits"></div><p class="preview-note">A quantidade contratada é compartilhada entre empresas; contratos são opcionais.</p></aside></div><div class="xrm-feedback" id="xrm-bill-plan-feedback" role="status"></div><p class="xrm-info">O preço depende dos veículos contratados; mudanças em assinaturas pagas exigem confirmação antes de novas cobranças.</p></section>
   </div>
   <section id="xrm-bill-cancel-section" class="xrm-cancel-section" hidden>
@@ -170,13 +170,7 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    await onDataChanged?.();
   });
  });
- root.querySelector('#xrm-bill-member-form').addEventListener('submit',async e=>{
-  e.preventDefault();const form=e.currentTarget;
-  await run(form,async data=>{
-   const {error}=await client.rpc('xrmovi_account_add_member',{cid:String(data.get('company')),member_email:String(data.get('email')||''),member_role:String(data.get('role'))});
-   if(error)throw error;feedback('xrm-bill-member-feedback','Usuário vinculado com sucesso.');form.elements.email.value='';
-  });
- });
+ root.querySelector('#xrm-bill-open-team').onclick=()=>onOpenTeam?.();
  root.querySelector('#xrm-bill-plan-form').addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget;
   await run(form,async data=>{
@@ -400,7 +394,6 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    card.append(name,metrics);cards.append(card);
   }
   selectCompanies('xrm-bill-contract-company',info.companies,getCompany()?.id);
-  selectCompanies('xrm-bill-member-company',info.companies,getCompany()?.id);
   const companyForm=root.querySelector('#xrm-bill-company-form');
   companyForm.querySelector('button').disabled=info.company_limit!=null&&info.companies_used>=info.company_limit;
   if(/^fleet_\d+$/.test(String(info.plan_code||'')))fleetCalculator?.setCount(info.vehicle_limit||5);
