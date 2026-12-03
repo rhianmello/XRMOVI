@@ -174,7 +174,8 @@
       ['maintenance','wrench','Manutenção / Despesas'],['drivers','users','Motoristas'],
       ['documents','document','Documentos'],['alerts','bell','Alertas'],
       ['history','history','Histórico'],['fuel','fuel','Abastecimentos'],
-      ['fines','document','Multas e Infrações'],['financial','chart','Relatórios'],['subscription','credit','Minha assinatura']
+      ['fines','document','Multas e Infrações'],['financial','chart','Relatórios'],
+      ['staff','users','Usuários e Permissões'],['subscription','credit','Minha assinatura']
     ];
     const quickActions=[
       {label:'Cadastrar ativo',view:'assets',selector:'#assets-actions button',icon:'car'},
@@ -213,6 +214,7 @@
     headerMenu.innerHTML=icon('menu');
     topbar.querySelector('.fleet-top-actions')?.append(headerMenu);
     function eligibleAction(item){
+      if(document.querySelector('.fleet-main-nav [data-view="'+item.view+'"]')?.hidden)return false;
       if(item.always)return true;
       const control=document.querySelector(item.selector);
       return !!control&&!control.disabled&&!control.hidden&&getComputedStyle(control).display!=='none';
@@ -248,7 +250,14 @@
     }
     function setMenu(open){
       if(!phone.matches)open=false;
-      if(open)drawQuickActions();
+      if(open){
+        for(const button of sheet.querySelectorAll('[data-mobile-view]')){
+          const desktop=document.querySelector('.fleet-main-nav [data-view="'+button.dataset.mobileView+'"]');
+          button.hidden=Boolean(desktop?.hidden);
+          button.classList.toggle('xrm-feature-pro',Boolean(desktop?.classList.contains('xrm-feature-pro')));
+        }
+        drawQuickActions();
+      }
       sheet.hidden=!open;
       document.body.classList.toggle('xrm-mobile-menu-open',open);
       moreButton.setAttribute('aria-expanded',String(open));

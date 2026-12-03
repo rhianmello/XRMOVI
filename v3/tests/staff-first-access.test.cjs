@@ -15,25 +15,40 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-async function open({ expired = false, invitation = false, width = 390, dark = false } = {}) {
+async function open({ expired = false, invitation = false, free = false, width = 390, dark = false } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 840 }, serviceWorkers: 'block',
     colorScheme: dark ? 'dark' : 'light' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(({ expired, invitation }) => {
+  await page.addInitScript(({ expired, invitation, free }) => {
     const app = window.staffAccessTest = { requests: [], accepted: false, signOut: false };
+    const company = { id: 'company-a', name: 'Frota Free de teste', role: 'owner', tier: 'free', status: 'active',
+      permissions: ['overview','vehicles','drivers','fuel','maintenance','history','mileage','oil','expenses','fines']
+        .map(module => ({ module, operation: 'view' })).concat([{ module: 'simple_export', operation: 'export' }]) };
+    const effective = { allowed: true, tier: 'free', access_state: 'free', status: 'pending', trial_used: false,
+      limits: { companies: 1, vehicles: 3, drivers: 3, employees: 0 },
+      usage: { companies: 1, vehicles: 1, drivers: 0, employees: 0, stored_vehicles: 1 } };
     app.client = {
       auth: {
         getUser: async () => ({ data: { user: { email: 'staff@example.test',
-          app_metadata: invitation ? {} : { xrmovi_staff_managed_company_id: 'company-a' } } } }),
+          app_metadata: invitation || free ? {} : { xrmovi_staff_managed_company_id: 'company-a' } } } }),
         signOut: async () => { app.signOut = true; return {}; },
       },
       rpc: async (name, args) => {
         app.requests.push([name, args]);
         if (name === 'xrmovi_app_access_context') return { data: { credentials: {
-          ready: invitation, password_change_required: !invitation, expired,
-        }, companies: [] } };
-        if (name === 'xrmovi_my_companies') return { data: [] };
+          ready: invitation || free, password_change_required: !invitation && !free, expired,
+        }, companies: free ? [company] : [] } };
+        if (name === 'xrmovi_my_companies') return { data: free ? [company] : [] };
+        if (name === 'xrmovi_access_status') return { data: effective };
+        if (name === 'xrmovi_account_overview') return { data: { effective_access: effective, owner: true,
+          plan: 'XRMOVI Pro', plan_code: 'freemium_pro_5', vehicle_limit: 5, status: 'pending', price_brl: 29.9,
+          companies: [{ ...company, vehicles: 1, users: 1, contracts: 0 }] } };
+        if (name === 'xrmovi_basic_history') return { data: { records: [{ id: 'h1', kind: 'fuel',
+          event_date: '2026-12-03', plate: 'TEST001', amount: 120, description: 'Abastecimento local' }], next_cursor: null } };
+        if (name === 'xrmovi_my_vehicles') return { data: [{ id: 'v1', plate: 'TEST001', status: 'Ativo' }] };
+        if (name === 'xrmovi_mileage_dashboard') return { data: { vehicles: [], pending: [] } };
+        if (free && name === 'xrmovi_staff_my_invites') return { data: [] };
         if (name === 'xrmovi_staff_my_invites') return { data: !app.accepted
           ? [{ id: 'invite-a', company_id: 'company-a', company_name: 'Frota Exemplo' }] : [] };
         if (name === 'xrmovi_staff_accept_invite') {
@@ -50,7 +65,7 @@ async function open({ expired = false, invitation = false, width = 390, dark = f
         return { data: null };
       } },
     };
-  }, { expired, invitation });
+  }, { expired, invitation, free });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'esm.sh' && url.pathname.includes('supabase-js')) {
@@ -123,5 +138,43 @@ test('an existing identity is offered its invitation before company onboarding',
       { p_invite: 'invite-a' });
   } finally {
     await page.close();
+  }
+});
+
+test('Free opens records and displays Pro benefits with accessible billing cards in both themes', async () => {
+  for (const dark of [false, true]) {
+    const { page } = await open({ free: true, dark });
+    try {
+      await page.waitForFunction(() => document.body.dataset.xrmTier === 'free', undefined, { timeout: 5000 }).catch(async error => {
+        throw new Error(error.message + ' ' + JSON.stringify(await page.evaluate(() => ({
+          requests: staffAccessTest.requests.map(call => call[0]), login: document.querySelector('#v3login')?.textContent,
+        }))));
+      });
+      const menu = page.getByRole('button', { name: 'Abrir menu de ações e módulos' });
+      await menu.click();
+      await page.locator('.xrm-mobile-more-links [data-mobile-view="financial"]').click();
+      await page.getByRole('heading', { name: 'Relatórios profissionais' }).waitFor();
+      assert.equal(await page.locator('#view-financial').isVisible(), false);
+      await page.getByRole('button', { name: 'Conhecer o Pro', exact: true }).click();
+      await page.getByText('Gratuito permanente', { exact: true }).waitFor();
+      await page.getByText('R$ 0', { exact: true }).waitFor();
+      const colors = await page.locator('#xrm-bill-quotas .xrm-quota').first().evaluate(card =>
+        [getComputedStyle(card).backgroundColor, getComputedStyle(card.querySelector('small')).color]);
+      const luminance = color => color.match(/\d+/g).slice(0, 3).map(Number)
+        .map(channel => channel / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+      const [lo, hi] = colors.map(luminance).sort((a, b) => a - b);
+      assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5);
+      await menu.click();
+      await page.locator('.xrm-mobile-more-links [data-mobile-view="history"]').click();
+      await page.getByText(/Abastecimento local/).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Baixar CSV dos registros' }).isVisible(), true);
+      const calls = await page.evaluate(() => staffAccessTest.requests.map(call => call[0]));
+      for (const premium of ['xrmovi_cost_report', 'xrmovi_financial_intelligence', 'xrmovi_company_document_catalog']) {
+        assert.ok(!calls.includes(premium), premium + ' was requested on Free');
+      }
+    } finally {
+      await page.close();
+    }
   }
 });

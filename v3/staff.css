@@ -53,6 +53,22 @@
 .fleet-page .xrm-staff-invitation p { flex-basis: 100%; }
 .fleet-page .xrm-staff-invitation strong { overflow-wrap: anywhere; }
 .fleet-page #xrm-staff-nav[hidden] { display: none !important; }
+.fleet-page :is(.fleet-main-nav [data-view],.xrm-mobile-more-links button)[hidden] { display: none !important; }
+.fleet-page :is(.fleet-main-nav,.xrm-mobile-more-links) .xrm-feature-pro::after {
+  content: '🔒 PRO';
+  margin-inline-start: auto;
+  color: #694319;
+  background: #fff0cf;
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: .65rem;
+}
+.fleet-page .xrm-pro-offer { padding: clamp(18px, 4vw, 30px); }
+.fleet-page .xrm-pro-label { color: #694319; background: #fff0cf; border-radius: 6px; padding: 4px 8px; }
+.fleet-page[data-xrm-management="false"] :is(.fleet-cost-insight,.fleet-drivers-insight),
+.fleet-page[data-xrm-alerts="false"] :is(.fleet-expiry-panel,.fleet-alert-preview),
+.fleet-page[data-xrm-advanced-filters="false"] :is(.xrm-header-contract,label:has(#xrm-filter-expiry)),
+.fleet-page[data-xrm-tier="free"] :is(#fleet-fuel-ranking,label:has(#fuel-ranking-category),#fuel-panel > header .eyebrow) { display: none !important; }
 .fleet-page #xrm-staff-panel, .fleet-page .xrm-staff-dialog {
   display: grid;
   gap: 16px;

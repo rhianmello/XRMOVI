@@ -1,4 +1,4 @@
-import {wireFleetCalculator} from '../pricing/fleet-pricing.js?v=20261112-ladder1';
+import {wireFleetCalculator,quoteFleet,quotePro} from '../pricing/fleet-pricing.js?v=20261203-freemium';
 import {openPixCheckout} from './pix-checkout.js?v=20261105-confirmed-pix-1';
 import {createPaymentEmailNotice} from './payment-email-notice.js?v=20261105-plain-text-2';
 import {renewalNotice} from './renewal-reminder.js?v=20261103-reminders-2';
@@ -84,6 +84,31 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  .xrm-billing .xrm-group{background:#0b273b!important}.xrm-billing .xrm-company-card{background:#13364b!important}.xrm-billing .xrm-quota{background:#102c41!important}.xrm-billing .xrm-plan-preview{background:#123d49!important}.xrm-billing .xrm-plan-hero{background:#12354a!important}.xrm-billing .xrm-cancel-section{background:#102d3c!important}
  .xrm-billing :is(input,select){background:#0b2032!important;color:#fff!important}.xrm-billing input::placeholder{color:#a9c7d7!important}
  .xrm-billing header{color:var(--text-color,inherit)}
+ `;
+ css.textContent+=`
+ .fleet-page .xrm-billing {--bill-bg:#f3f7fb;--bill-card:#fff;--bill-line:#bdcfe0;--bill-text:#142b42;--bill-muted:#42566d;--bill-accent:#075959;color:var(--bill-text);color-scheme:light}
+ .fleet-page .xrm-billing :is(.xrm-group,.xrm-plan-hero,.xrm-quota,.xrm-company-card,.xrm-plan-preview,.preview-item,.xrm-cancel-section) {
+  color:var(--bill-text)!important;background:var(--bill-card)!important;border-color:var(--bill-line)!important;color-scheme:inherit
+ }
+ .fleet-page .xrm-billing :is(.xrm-group,.xrm-plan-hero,.xrm-quota,.xrm-company-card,.xrm-plan-preview,.preview-item,.xrm-cancel-section) :is(h2,h3,h4,b,strong,label,em) {color:var(--bill-text)!important}
+ .fleet-page .xrm-billing :is(p,small,.preview-item span,.xrm-plan-details,.xrm-feedback) {color:var(--bill-muted)!important}
+ .fleet-page .xrm-billing :is(input,select) {background:var(--bill-bg)!important;color:var(--bill-text)!important;border-color:var(--bill-line)!important}
+ .fleet-page .xrm-billing input::placeholder {color:var(--bill-muted)!important}
+ .fleet-page .xrm-billing .xrm-plan-pill {color:var(--bill-accent);border-color:var(--bill-accent)}
+ .fleet-page .xrm-billing .xrm-bar {background:#cddbea}
+ .fleet-page .xrm-billing .xrm-bar span {background:#087666}
+ .fleet-page .xrm-billing .xrm-bar.critical span {background:#ac5708}
+ .fleet-page .xrm-billing [hidden] {display:none!important}
+ .fleet-page .xrm-billing .xrm-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+ .fleet-page .xrm-billing .xrm-cancel-section button {color:#8c2733}
+ @media (prefers-color-scheme:dark) {
+  .fleet-page .xrm-billing {--bill-bg:#081725;--bill-card:#112c41;--bill-line:#496780;--bill-text:#f1f8ff;--bill-muted:#bdd5e6;--bill-accent:#73e5cc;color-scheme:dark}
+  .fleet-page .xrm-billing .xrm-bar {background:#29495f}
+  .fleet-page .xrm-billing .xrm-bar span {background:#72e5c6}
+  .fleet-page .xrm-billing .xrm-bar.critical span {background:#f7bb71}
+  .fleet-page .xrm-billing .xrm-cancel-section button {color:#ffcbcb}
+ }
+ @media (max-width:640px){.fleet-page .xrm-billing .xrm-compare{grid-template-columns:1fr}}
  `;document.head.append(css);
  root.innerHTML=`
  <div class="xrm-billing">
@@ -92,6 +117,15 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
   <section class="xrm-plan-hero"><div class="xrm-plan-hero-head"><div><span class="xrm-plan-pill" id="xrm-bill-status">Consultando</span><div><strong id="xrm-bill-plan">—</strong></div></div><b id="xrm-bill-price">—</b></div><div id="xrm-bill-details" class="xrm-plan-details"></div></section>
   <section id="xrm-bill-renewal" aria-live="polite" hidden><strong id="xrm-bill-renewal-title"></strong><p id="xrm-bill-renewal-detail"></p></section>
   <div id="xrm-bill-quotas" class="xrm-quotas" aria-label="Capacidade do plano"></div>
+  <section class="xrm-group" id="xrm-bill-free-selection" hidden></section>
+  <section class="xrm-group" id="xrm-bill-comparison" hidden>
+    <h3>Compare os planos</h3>
+    <div class="xrm-compare">
+      <div><strong>Free · R$ 0</strong><p>Uma empresa, até três veículos e três motoristas ativos. Registros manuais, histórico e exportação simples.</p></div>
+      <div><strong>Pro · a partir de R$ 29,90/mês</strong><p>Equipe com permissões, QR Code, alertas, documentos e relatórios profissionais. Preço pela frota contratada.</p></div>
+    </div>
+    <button id="xrm-bill-start-trial" type="button" class="secondary" hidden>Experimentar o Pro por 7 dias</button>
+  </section>
   <section class="xrm-group"><h3>Empresas vinculadas à assinatura</h3><div class="xrm-company-cards" id="xrm-bill-companies"></div><p class="xrm-info">Veículos e contratos são compartilhados no total da assinatura, mesmo quando há várias empresas.</p></section>
   <div class="xrm-actions-grid">
    <section class="xrm-group"><h3>Adicionar empresa</h3><form id="xrm-bill-company-form"><label>Nome da nova empresa<input name="company" required minlength="2" maxlength="160" placeholder="Ex.: Empresa de Transportes"></label><button type="submit">Cadastrar empresa</button></form><div class="xrm-feedback" id="xrm-bill-company-feedback" role="status"></div></section>
@@ -122,9 +156,85 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    cell.append(big,small);host.append(cell);
   }
  };
- const fleetCalculator=wireFleetCalculator(formForPreview.querySelector('[data-fleet-calculator]'),{initial:5,onChange:setPreview});
+ const fleetCalculator=wireFleetCalculator(formForPreview.querySelector('[data-fleet-calculator]'),{
+  initial:5,onChange:setPreview,pricing:value=>current?.effective_access?quotePro(value):quoteFleet(value)
+ });
  fleetCalculator?.setCount(5);
  const feedback=(id,message,error=false)=>{const node=root.querySelector('#'+id);if(node){node.textContent=message;node.classList.toggle('xrm-error',error)}};
+ const trialButton=root.querySelector('#xrm-bill-start-trial');
+ trialButton.onclick=async()=>{
+  const base=getCompany();
+  if(!base||trialButton.disabled)return;
+  trialButton.disabled=true;
+  try{
+   const {data,error}=await client.rpc('xrmovi_start_trial',{cid:base.id});
+   if(error||data?.status!=='trial')throw error||Error('Teste indisponível.');
+   window.XrmoviAnalytics?.track('xrmovi_trial_started',{location:'subscription'});
+   await refresh();
+   await onDataChanged?.();
+  }catch(error){feedback('xrm-bill-feedback',error.message||'Não foi possível iniciar o teste.',true)}
+  finally{trialButton.disabled=false}
+ };
+ async function renderFreeSelection(info){
+  const host=root.querySelector('#xrm-bill-free-selection');
+  host.hidden=info.effective_access?.tier!=='free'||!(info.effective_access.selection_required||info.effective_access.free_selection);
+  host.replaceChildren();
+  if(host.hidden)return;
+  const heading=document.createElement('h3');
+  heading.textContent='Registros ativos no Free';
+  const note=document.createElement('p');
+  note.textContent='Selecione a empresa e até três veículos e três motoristas ativos. Os demais registros ficam disponíveis para consulta.';
+  const form=document.createElement('form');
+  form.innerHTML='<label>Empresa que permanece ativa <select name="company"></select></label><fieldset><legend>Veículos</legend><div data-selection="vehicles"></div></fieldset><fieldset><legend>Motoristas</legend><div data-selection="drivers"></div></fieldset><button type="submit">Salvar seleção</button><p role="status"></p>';
+  host.append(heading,note,form);
+  const picker=form.elements.company, status=form.querySelector('[role=status]'), submit=form.querySelector('button');
+  for(const business of info.companies || [])picker.append(new Option(business.name,business.id));
+  const saved=info.effective_access.free_selection;
+  picker.value=saved?.company_id||getCompany()?.id||'';
+  let sequence=0;
+  async function populate(){
+   const cid=picker.value, id=++sequence;
+   submit.disabled=true;
+   try{
+    const kinds=[['vehicles','xrmovi_my_vehicles','vehicle_ids',record=>record.status!=='Inativo',record=>record.plate],
+     ['drivers','xrmovi_drivers_list','driver_ids',record=>record.active,record=>record.name]];
+    const replies=await Promise.all(kinds.map(([,method])=>client.rpc(method,{cid})));
+    if(id!==sequence||!form.isConnected)return;
+    for(const [index,[kind,,savedKey,active,label]] of kinds.entries()){
+     if(replies[index].error)throw replies[index].error;
+     const records=form.querySelector('[data-selection='+kind+']');
+     records.replaceChildren();
+     for(const item of (replies[index].data||[]).filter(active)){
+      const row=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';
+      box.name=kind;
+      box.value=item.id;
+      box.checked=saved?.company_id===cid&&saved[savedKey]?.includes(item.id);
+      row.append(box,document.createTextNode(label(item)));
+      records.append(row);
+     }
+    }
+    status.textContent='';
+    submit.disabled=false;
+   }catch(error){if(id===sequence)status.textContent=error.message;}
+  }
+  picker.onchange=()=>void populate();
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   const selected=new FormData(form),vehicles=selected.getAll('vehicles'),drivers=selected.getAll('drivers');
+   if(vehicles.length>3||drivers.length>3){status.textContent='Selecione no máximo três veículos e três motoristas.';return}
+   submit.disabled=true;
+   try{
+    const {error}=await client.rpc('xrmovi_free_capacity_select',{
+     p_company:picker.value,p_vehicle_ids:vehicles,p_driver_ids:drivers
+    });
+    if(error)throw error;
+    await onDataChanged?.();
+    await refresh();
+   }catch(error){status.textContent=error.message;submit.disabled=false;}
+  };
+  await populate();
+ }
   const cancelSection=root.querySelector('#xrm-bill-cancel-section');
   const cancelButton=root.querySelector('#xrm-bill-cancel-button');
   cancelButton.addEventListener('click',async()=>{
@@ -175,7 +285,9 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
   e.preventDefault();const form=e.currentTarget;
   await run(form,async data=>{
    const base=getCompany();if(!base)throw Error('Selecione uma empresa.');
-   const {data:quote,error:quoteError}=await client.rpc('xrmovi_vehicle_quote',{p_count:fleetCalculator.quote.count});
+   const method=current?.effective_access?'xrmovi_freemium_checkout_offer':'xrmovi_vehicle_quote';
+   const {data:quote,error:quoteError}=await client.rpc(method,
+    {p_count:fleetCalculator.quote.count,...(current?.effective_access?{cid:base.id}:{})});
    if(quoteError||!quote?.code)throw Error(quoteError?.message||'Preço indisponível.');
    const {error}=await client.rpc('xrmovi_account_request_plan',{cid:base.id,chosen_plan:quote.code});
    if(error)throw error;feedback('xrm-bill-plan-feedback','Solicitação registrada. Ainda não houve cobrança e o plano não foi alterado.');
@@ -183,17 +295,20 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  });
 
  // Server-side quote and capacity update, without changing an existing paid subscription.
- let lockedLegacyCheckout=null;
+ const pendingCheckoutPlans=new Map();
  async function ensureCheckoutCapacity(){
   const selected=getCompany();
   if(!selected)throw Error('Selecione sua empresa.');
-  if(!current||!['pending','trial'].includes(current.status))
+  if(!current||(!['pending','trial'].includes(current.status)&&current.effective_access?.tier!=='free'))
    throw Error('A assinatura atual não pode ser alterada por um novo pagamento.');
-  if(lockedLegacyCheckout)return {code:lockedLegacyCheckout};
+  const pendingPlan=pendingCheckoutPlans.get(selected.id);
+  if(pendingPlan)return {code:pendingPlan};
   const count=fleetCalculator.quote.count;
-  const {data,error}=await client.rpc('xrmovi_set_checkout_capacity',{cid:selected.id,p_count:count});
+  const freemium=Boolean(current.effective_access);
+  const {data,error}=await client.rpc(freemium?'xrmovi_freemium_checkout_offer':'xrmovi_set_checkout_capacity',{cid:selected.id,p_count:count});
   if(error||!data?.code)throw Error(error?.message||'Não foi possível confirmar a capacidade.');
   if(data.code!==fleetCalculator.quote.code)throw Error('O preço no servidor diverge da seleção.');
+  if(freemium&&Number(data.monthly_cents)!==fleetCalculator.quote.monthlyCents)throw Error('O valor cotado mudou. Atualize o painel.');
   hiddenPlan.value=data.code;
   return data;
  }
@@ -236,7 +351,9 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
 
  const checkoutState=(ready,message)=>{
   billingReady=Boolean(ready);
-  const allowCheckout=billingReady&&current?.status!=='active'&&current?.status!=='canceled';
+  const free=current?.effective_access?.tier==='free';
+  const allowCheckout=billingReady&&current?.effective_access?.allowed!==false
+   &&(free||!['active','canceled'].includes(current?.status));
   checkoutButton.disabled=!allowCheckout;
   pixButton.disabled=!allowCheckout;
   checkoutButton.title=billingReady?'Abrir checkout seguro do Mercado Pago':'Cobrança ainda não habilitada';
@@ -260,18 +377,20 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
     if(base){
      try{
       const {data:attempt,error:lookupError}=await client.rpc('xrmovi_checkout_reconcile_lookup',{cid:base.id});
+      if(getCompany()?.id!==base.id)return;
       if(!lookupError&&attempt?.intent_id&&['created','pending'].includes(attempt.intent_status)){
        const original=String(attempt.requested_plan||'');
        const choices=root.querySelector('#xrm-bill-plan-form input[name="plan"]');
        if(original){
-        if(!/^fleet_\d+$/.test(original))lockedLegacyCheckout=original;
-        if(/^fleet_\d+$/.test(original))fleetCalculator?.setCount(Number(original.slice(6)));
+        pendingCheckoutPlans.set(base.id,original);
+        const capacity=/^(?:fleet_|freemium_pro_)(\d+)$/.exec(original);
+        if(capacity)fleetCalculator?.setCount(Number(capacity[1]));
         choices.value=original;
         root.querySelectorAll('#xrm-bill-plan-form [data-fleet-count],#xrm-bill-plan-form [data-fleet-slider],#xrm-bill-plan-form [data-fleet-minus],#xrm-bill-plan-form [data-fleet-plus]').forEach(node=>node.disabled=true);
        }
        checkoutButton.textContent='Retomar pagamento pendente';
        billingNotice.textContent='Identificamos uma tentativa anterior de '+(original||'assinatura')+'. O sistema reutilizará a mesma referência no Mercado Pago; não será criada outra assinatura independente.';
-      }
+      }else if(!lookupError)pendingCheckoutPlans.delete(base.id);
      }catch{} // The payment service still enforces recovery and duplicate prevention.
     }
    }
@@ -355,6 +474,15 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  }
  function render(info){
   current=info;
+  const effective=info.effective_access;
+  const free=effective?.tier==='free';
+  const comparison=root.querySelector('#xrm-bill-comparison');
+  comparison.hidden=!effective;
+  trialButton.hidden=!free||effective.trial_used||info.status!=='pending';
+  root.querySelector('#xrm-bill-contract-form').closest('section').hidden=free;
+  root.querySelector('#xrm-bill-company-form').closest('section').hidden=free;
+  const baseMessage=root.querySelector('[data-fleet-calculator] p');
+  if(effective&&baseMessage.firstChild?.nodeType===Node.TEXT_NODE)baseMessage.firstChild.textContent='Base Pro até 5 veículos, R$ 29,90 + ';
   text('xrm-bill-plan',info.plan+' · '+(info.vehicle_limit??'sob medida')+' veículos');
   text('xrm-bill-price',info.price_brl==null?'Sob consulta':money(info.price_brl)+'/mês');
   const expired=info.status==='trial'&&info.trial_end&&new Date(info.trial_end)<new Date();
@@ -386,6 +514,10 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
       renderQuota('Contratos',info.contracts_used,info.contract_limit),
       renderQuota('Usuários',info.seats_used,info.seat_limit)]
    ));
+  if(effective?.usage&&effective.limits){
+   const labels={companies:'Empresas',vehicles:'Veículos',drivers:'Motoristas ativos',employees:'Funcionários'};
+   quotas.replaceChildren(...Object.keys(labels).map(key=>renderQuota(labels[key],effective.usage[key]??0,effective.limits[key])));
+  }
   const cards=root.querySelector('#xrm-bill-companies');cards.replaceChildren();
   for(const c of info.companies||[]){
    const card=document.createElement('div');card.className='xrm-company-card';
@@ -396,16 +528,25 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
   selectCompanies('xrm-bill-contract-company',info.companies,getCompany()?.id);
   const companyForm=root.querySelector('#xrm-bill-company-form');
   companyForm.querySelector('button').disabled=info.company_limit!=null&&info.companies_used>=info.company_limit;
-  if(/^fleet_\d+$/.test(String(info.plan_code||'')))fleetCalculator?.setCount(info.vehicle_limit||5);
+  if(effective)fleetCalculator?.setCount(Math.max(5,Math.min(100,effective.usage?.stored_vehicles||info.vehicle_limit||5)));
+  else if(/^fleet_\d+$/.test(String(info.plan_code||'')))fleetCalculator?.setCount(info.vehicle_limit||5);
   const requestPlan=root.querySelector('#xrm-plan-change-request');
   const isPending=['pending','trial','canceled'].includes(info.status);
-  if(['active','canceled'].includes(info.status)){
+  if(!free&&['active','canceled'].includes(info.status)){
     checkoutButton.disabled=true;pixButton.disabled=true;checkoutButton.textContent=info.status==='canceled'?'Renovação cancelada':'Assinatura ativa';
    }
   requestPlan.hidden=isPending;
   requestPlan.style.display=isPending?'none':'';
   // selection is updated by the fleet simulator
   feedback('xrm-bill-feedback',info.status==='trial'&&!expired?'Teste ativo. O contador indica o tempo restante.':info.status==='trial'&&expired?'Teste encerrado; escolha cartão ou Pix.':info.status==='pending'?'Cadastro concluído; aguardando pagamento.':'Capacidade atualizada.');
+  if(free){
+   text('xrm-bill-plan','XRMOVI Free');
+   text('xrm-bill-price','R$ 0');
+   text('xrm-bill-status','Gratuito permanente');
+   text('xrm-bill-details','Sua empresa pode continuar usando o Free sem prazo e sem dados de pagamento.');
+   feedback('xrm-bill-feedback',effective.selection_required?'Escolha quais registros permanecerão ativos no Free.':'');
+  }
+  void renderFreeSelection(info);
  }
  // When a buyer returns from Mercado Pago, verify their own pending subscription
  // against provider-approved recurring invoices, never by trusting a browser redirect.
@@ -428,7 +569,7 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  }
 
  async function refresh(){
-  const base=getCompany();if(!base)return;
+  const base=getCompany();if(!base||base.role!=='owner')return;
   const rid=++request;
   feedback('xrm-bill-feedback','Atualizando sua assinatura...');
   try{
@@ -436,7 +577,8 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    if(rid!==request)return;
    if(error)throw error;
    render(data);
-   if(['pending','trial'].includes(data?.status)&&!checkedAfterReturn.has(base.id)){
+   const checkoutReturn=new URLSearchParams(location.search).has('preapproval_id');
+   if((!data?.effective_access||checkoutReturn)&&['pending','trial'].includes(data?.status)&&!checkedAfterReturn.has(base.id)){
     checkedAfterReturn.add(base.id);
     void reconcileOnce(base.id);
    }

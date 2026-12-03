@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {quoteFleet} from '../pricing/fleet-pricing.js';
+import {quoteFleet,quotePro} from '../pricing/fleet-pricing.js';
 
 const examples=[
  [1,1990],[5,1990],[6,2390],[9,3590],[10,3990],
@@ -23,6 +23,15 @@ test('Vehicle-by-vehicle prices interpolate exactly between commercial milestone
 test('Invalid or over-100 vehicle quantities are rejected',()=>{
  for(const raw of [-1,0,1.2,101,10001,NaN,Infinity,'abc'])
   assert.throws(()=>quoteFleet(raw),RangeError);
+});
+
+test('New Pro quotes preserve every marginal increase and use a separate commercial SKU',()=>{
+ for(let count=1;count<=100;count++){
+  const legacy=quoteFleet(count), next=quotePro(count);
+  assert.equal(next.monthlyCents,legacy.monthlyCents+1000);
+  assert.equal(next.marginalCents,legacy.marginalCents);
+  assert.equal(next.code,'freemium_pro_'+Math.max(5,count));
+ }
 });
 
 test('The client does not grant a free trial with localStorage or browser time',()=>{

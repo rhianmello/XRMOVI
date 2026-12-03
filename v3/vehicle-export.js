@@ -103,7 +103,7 @@ export function downloadVehicleXlsx(vehicles,selectedKeys,filename='xrmovi-veicu
  setTimeout(()=>URL.revokeObjectURL(url),2000);
  return {count:vehicles.length,columns:selected.length};
 }
-export function setupVehicleExport({getCompany,getVehicles,getContracts,notify}){
+export function setupVehicleExport({getCompany,getVehicles,getContracts,notify,authorize=()=>true}){
  const launch=document.getElementById('xrm-export-vehicles');
  if(!launch)throw Error('Botão de exportação de veículos não encontrado.');
  const backdrop=document.createElement('div');backdrop.className='xrm-vehicle-export-modal';backdrop.hidden=true;
@@ -139,7 +139,7 @@ export function setupVehicleExport({getCompany,getVehicles,getContracts,notify})
   }
   backdrop.hidden=false;describe();q('#xrm-vehicle-export-title').focus({preventScroll:true});
  }
- launch.onclick=open;
+ launch.onclick=async()=>{if(await authorize())open();};
  q('#xrm-vehicle-export-close').onclick=close;
  q('#xrm-vehicle-export-cancel').onclick=close;
  q('#xrm-vehicle-export-all').onclick=()=>{backdrop.querySelectorAll('input[data-col]:not(:disabled)').forEach(x=>x.checked=true);describe()};
@@ -152,7 +152,8 @@ export function setupVehicleExport({getCompany,getVehicles,getContracts,notify})
   if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1).focus();}
   else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0].focus();}
  });
- q('#xrm-vehicle-export-download').onclick=()=>{
+ q('#xrm-vehicle-export-download').onclick=async()=>{
+  if(!await authorize())return;
   if(!getCompany()||getCompany().id!==companyId){notify?.('A empresa foi alterada. Reabra a exportação.');close();return;}
   try{
    const rows=vehicleExportRows(getVehicles(),getContracts());

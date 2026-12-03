@@ -1,5 +1,6 @@
 /* XRMOVI | Controle de KM e revisões; funções públicas limitadas à empresa autenticada. */
-export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onReload,onEditVehicle,canWrite,onAlertsChange}){
+export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onReload,onEditVehicle,canWrite,onAlertsChange,
+ hasGrant=()=>true,isFree=()=>false,onUpgrade=()=>{}}){
  const id=x=>document.getElementById(x);
  const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
  const km=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:0});
@@ -22,7 +23,8 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
  async function refresh(cid=company()?.id){
   if(!cid)return;
   const current=++request;companyId=cid;
-  if(owned())void refreshServiceQueue(cid,current);
+  serviceState={cid,rows:[],error:''};
+  if(hasGrant('approvals'))void refreshServiceQueue(cid,current);
   try{const data=await rpc('mileage_dashboard',{cid});if(current!==request||company()?.id!==cid)return;stateCompanyId=cid;state=data||{vehicles:[],pending:[],weekday:1};loadError='';render();onAlertsChange?.()}
   catch(error){if(current!==request||company()?.id!==cid)return;loadError=error.message;stateCompanyId=cid;state={vehicles:[],pending:[],weekday:1};render();onAlertsChange?.();status('Falha ao consultar KM: '+error.message,'error')}
  }
@@ -42,13 +44,13 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
   if(!consoleRoot||!dboard||!alerts)return;
   const all=scoped();
   const oil=oilAlerts();
-  const reminders=all.filter(weeklyDue);
+ const reminders=hasGrant('automations')?all.filter(weeklyDue):[];
   const pending=(stateCompanyId===company()?.id?state?.pending||[]:[]).filter(r=>!getFilteredIds()||getFilteredIds().has(r.vehicle_id));
   dboard.replaceChildren();
   const head=add('div','xrm-mileage-dash-head');
   const text=add('div');text.append(add('strong','','Quilometragem e óleo'),add('small','','Alertas vinculados ao hodômetro informado'));
   head.append(text);
-  if(owned())head.append(btn('Histórico de leituras',()=>void showAuditHistory(),'subtle'));
+  if(hasGrant('activities'))head.append(btn('Histórico de leituras',()=>void showAuditHistory(),'subtle'));
   head.append(btn('Gerenciar KM →',()=>{document.querySelector('[data-view="mileage"]')?.click();id('xrm-mileage-console')?.scrollIntoView({behavior:'smooth',block:'start'})}));
   dboard.append(head);
   const chips=add('div','xrm-mileage-dash-chips');
@@ -76,18 +78,21 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
   root.replaceChildren();
   const header=add('div','xrm-mileage-heading');const copy=add('div');
   copy.append(add('span','xrm-mileage-eyebrow','CONTROLE DE HODÔMETRO'),add('h2','','Quilometragem, troca de óleo e QR Code'),add('p','','Registre KM total por veículo, programe revisões e confira leituras enviadas pelos motoristas.'));
-  header.append(copy,btn('Histórico geral / origem',()=>void showAuditHistory(),'subtle'),btn('Atualizar dados',()=>refresh(),'subtle'));
+  header.append(copy);
+  if(hasGrant('activities'))header.append(btn('Histórico geral / origem',()=>void showAuditHistory(),'subtle'));
+  header.append(btn('Atualizar dados',()=>refresh(),'subtle'));
+  if(isFree())header.append(btn('🔒 QR Code e alertas Pro',onUpgrade,'subtle'));
   root.append(header);
   if(loadError){root.append(add('p','xrm-mileage-empty','Não foi possível carregar os dados: '+loadError));return}
   const toolbar=add('div','xrm-mileage-toolbar');
   const week=add('label');week.textContent='Lembrete semanal';
   const weekday=add('select');weekday.setAttribute('aria-label','Dia da semana para lembrar atualização de KM');
   days.forEach((label,value)=>{const o=add('option','',label);o.value=String(value);weekday.append(o)});
-  weekday.value=String(state?.weekday??1);weekday.disabled=!owned();
+  weekday.value=String(state?.weekday??1);weekday.disabled=!hasGrant('automations','edit');
   weekday.onchange=async()=>{try{await rpc('mileage_settings_save',{cid:companyId,weekday:Number(weekday.value)});status('Dia do lembrete salvo.');await refresh()}catch(error){status(error.message,'error')}};
   week.append(weekday);toolbar.append(week);
   toolbar.append(add('p','','O lembrete aparece na Visão Geral a partir do dia escolhido, até uma leitura ser confirmada na semana.'));
-  root.append(toolbar);
+  if(hasGrant('automations'))root.append(toolbar);
   const tools=add('div','xrm-mileage-bulk');
   tools.append(add('strong','','Atualização em lote'));
   const common=add('label','xrm-mileage-common');common.append(add('span','','KM TOTAL (hodômetro, não acréscimo) igual para a seleção'),Object.assign(add('input'),{type:'number',min:'0',step:'1',placeholder:'Ex.: 18000',id:'xrm-mileage-common-km'}));
@@ -95,7 +100,7 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
   choices.append(btn('Selecionar todos',()=>{root.querySelectorAll('.xrm-mileage-selected').forEach(i=>{i.checked=true})},'subtle'),btn('Limpar seleção',()=>{root.querySelectorAll('.xrm-mileage-selected').forEach(i=>{i.checked=false})},'subtle'));
   choices.append(btn('Salvar KM dos selecionados',()=>void saveBulk(),'primary'));
   tools.append(common,choices,add('small','','Deixe o KM comum vazio para informar uma leitura diferente na coluna “Novo KM” de cada veículo.'));
-  if(owned())root.append(tools);
+  if(owned()&&hasGrant('bulk_operations','edit'))root.append(tools);
   const wrap=add('div','xrm-mileage-table-wrap'),table=add('table','xrm-mileage-table'),thead=add('thead'),row=add('tr');
   for(const label of ['','Veículo','KM atual','Troca de óleo','Próxima troca','Última leitura','Novo KM TOTAL','Ações'])row.append(add('th','',label));
   thead.append(row);table.append(thead);
@@ -107,17 +112,17 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
    tr.append(add('td','',km(v.meter)+' km'));
    tr.append(add('td',toStatusClass(v),toStatus(v)));
    tr.append(add('td','',v.next_due_km==null?'—':km(v.next_due_km)+' km'));
-   const last=add('td','',v.last_report_at?day(v.last_report_at):'Sem registro');if(weeklyDue(v))last.append(add('small','xrm-mileage-warn','Atualizar esta semana'));tr.append(last);
+   const last=add('td','',v.last_report_at?day(v.last_report_at):'Sem registro');if(hasGrant('automations')&&weeklyDue(v))last.append(add('small','xrm-mileage-warn','Atualizar esta semana'));tr.append(last);
    const reading=add('td');const input=add('input','xrm-mileage-input');input.type='number';input.min='0';input.step='1';input.placeholder='KM TOTAL, não + KM';input.dataset.vid=v.id;input.disabled=!owned();reading.append(input);tr.append(reading);
    const actions=add('td','xrm-mileage-actions');
    if(owned()){
     actions.append(btn('Salvar KM',()=>void saveOne(v.id,Number(input.value),input.value),'small'));
-    actions.append(btn('Configurar',()=>onEditVehicle(v.id),'subtle small'));
-    if(v.qr_token)actions.append(btn('QR Code',()=>showQr(v),'subtle small'));
-    actions.append(btn('Histórico KM',()=>void showReadingHistory(v),'subtle small'));
-    if(v.interval_km)actions.append(btn('Concluir óleo',()=>showOil(v),'subtle small'));
-    if(v.interval_km)actions.append(btn('Histórico de óleo',()=>void showOilHistory(v),'subtle small'));
+    if(hasGrant('alerts','edit')&&hasGrant('automations','edit'))actions.append(btn('Configurar',()=>onEditVehicle(v.id),'subtle small'));
    }
+   if(v.qr_token&&hasGrant('qr'))actions.append(btn('QR Code',()=>showQr(v),'subtle small'));
+   if(hasGrant('mileage'))actions.append(btn('Histórico KM',()=>void showReadingHistory(v),'subtle small'));
+   if((isFree()||v.interval_km)&&hasGrant('oil','create'))actions.append(btn('Registrar troca de óleo',()=>showOil(v),'subtle small'));
+   if(hasGrant('oil'))actions.append(btn('Histórico de óleo',()=>void showOilHistory(v),'subtle small'));
    tr.append(actions);tbody.append(tr);
   }
   if(!rows().length){const tr=add('tr');const td=add('td','', 'Nenhum ativo cadastrado. Cadastre um veículo primeiro.');td.colSpan=8;tr.append(td);tbody.append(tr)}
@@ -139,7 +144,7 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
    const reject=btn('Rejeitar selecionadas',()=>void reviewSelected('reject'),'danger');
    approve.disabled=true;reject.disabled=true;
    toolbar.append(chooseAll,selectionSummary,approve,reject);
-   if(owned())box.append(toolbar);
+   if(hasGrant('approvals','approve')&&hasGrant('bulk_operations','edit'))box.append(toolbar);
    const list=add('div','xrm-mileage-review-list');
    const updateSelection=()=>{
     const all=[...list.querySelectorAll('.xrm-review-selected')],selected=all.filter(check=>check.checked);
@@ -291,11 +296,11 @@ export function setupMileage({client,getCompany,getVehicles,getFilteredIds,onRel
   const meter=labelInput('KM da troca','number',vehicle.meter),date=labelInput('Data do serviço','date',localISO),oil=labelInput('Óleo utilizado','text',vehicle.oil_type||''),cost=labelInput('Custo realizado (R$)','number','0'),notes=labelInput('Serviço realizado / observações','text','');
   for(const x of [meter,date,oil,cost,notes])form.append(x.label);
   meter.input.required=true;meter.input.min='0';date.input.required=true;cost.input.min='0';cost.input.step='.01';
-  const message=add('p','xrm-mileage-modal-help','A próxima troca será calculada automaticamente após salvar a conclusão.');form.append(message);
+  const message=add('p','xrm-mileage-modal-help',isFree()?'O registro ficará disponível no histórico.':'A próxima troca será calculada após salvar.');form.append(message);
   const submit=btn('Concluir serviço',async()=>{
    if(!meter.input.reportValidity()||!date.input.reportValidity())return;
    submit.disabled=true;
-   try{await rpc('oil_complete',{cid:companyId,vid:vehicle.id,p_meter:Number(meter.input.value),p_date:date.input.value,p_oil_type:oil.input.value,p_cost:Number(cost.input.value)||0,p_notes:notes.input.value});modal.close();await onReload();await refresh();status('Troca de óleo concluída. Próximo vencimento atualizado.')}
+   try{await rpc('oil_complete',{cid:companyId,vid:vehicle.id,p_meter:Number(meter.input.value),p_date:date.input.value,p_oil_type:oil.input.value,p_cost:Number(cost.input.value)||0,p_notes:notes.input.value});modal.close();await onReload();await refresh();status(isFree()?'Troca de óleo registrada.':'Troca de óleo concluída. Próximo vencimento atualizado.')}
    catch(error){message.textContent=error.message;submit.disabled=false}
   },'primary');form.append(submit);modal.append(form);
  }

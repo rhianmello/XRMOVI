@@ -1,6 +1,42 @@
 import {wireFleetCalculator,quoteFleet,money} from '../pricing/fleet-pricing.js?v=20261112-ladder1';
 import {openPixCheckout} from './pix-checkout.js?v=20261105-confirmed-pix-1';
 import {createPaymentEmailNotice} from './payment-email-notice.js?v=20261105-plain-text-2';
+export function showXrmoviFreeOnboarding({ login, client, onCreated, onLogout }) {
+ login.hidden=false;
+ login.classList.add('xrm-onboarding-overlay');
+ login.style.cssText='';
+ const form=login.querySelector('#v3login');
+ form.classList.add('xrm-signup');
+ form.style.cssText='';
+ form.innerHTML=`
+  <header class="wizard-header">
+   <img src="/assets/xrmovi-logo-oficial.svg?v=20261110-v2" width="150" alt="XRMOVI">
+   <button type="button" class="wizard-exit">Sair da conta</button>
+  </header>
+  <div class="wizard-intro"><h1>Comece no XRMOVI Free</h1>
+   <p>Uma empresa, até três veículos e três motoristas ativos. Acesso gratuito por tempo indeterminado, sem cartão.</p></div>
+  <div class="wizard-fields">
+   <label>Nome da empresa <input name="company" required minlength="2" maxlength="160" autocomplete="organization"></label>
+   <button type="submit" class="wizard-submit">Criar empresa grátis</button>
+   <p class="wizard-msg" role="status" aria-live="polite"></p>
+  </div>`;
+ form.querySelector('.wizard-exit').onclick=onLogout;
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const submit=form.querySelector('[type=submit]');
+  const message=form.querySelector('.wizard-msg');
+  if(submit.disabled)return;
+  submit.disabled=true;
+  try{
+   const {data,error}=await client.rpc('xrmovi_freemium_register',{company_name:form.elements.company.value.trim()});
+   if(error||!data?.company_id)throw error||Error('Não foi possível criar a empresa.');
+   window.XrmoviAnalytics?.track('xrmovi_free_registration_completed',{location:'onboarding'});
+   await onCreated(data);
+  }catch(error){message.textContent=error.message||'Não foi possível concluir o cadastro.'}
+  finally{submit.disabled=false}
+ };
+ form.elements.company.focus();
+}
 // XRMOVI | Cadastro guiado: capacidade por veículo, pagamento ou avaliação de 7 dias.
 // Preços e autorização definitivos são calculados pelo servidor Supabase.
 export async function showXrmoviOnboarding({login,client,onCreated,onLogout,existing=null}){

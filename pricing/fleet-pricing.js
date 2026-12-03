@@ -33,7 +33,14 @@ export function quoteFleet(raw){
   additionalCents:monthlyCents-BASE_CENTS, marginalCents:monthlyCents-previous,
   tier:stage, tierDescription:steps[stage], code:'fleet_'+count};
 }
-export function wireFleetCalculator(root,{initial=5,onChange=()=>{}}={}){
+export function quotePro(raw) {
+ const quote=quoteFleet(raw);
+ const baseCents=2990;
+ return {...quote,baseCents,monthlyCents:baseCents+quote.additionalCents,
+  tierDescription:quote.tier===0?'Até 5 veículos: R$ 29,90/mês':quote.tierDescription,
+  code:'freemium_pro_'+quote.count};
+}
+export function wireFleetCalculator(root,{initial=5,onChange=()=>{},pricing=quoteFleet}={}){
  if(!root) return null;
  const input=root.querySelector('[data-fleet-count]');
  const slider=root.querySelector('[data-fleet-slider]');
@@ -44,7 +51,7 @@ export function wireFleetCalculator(root,{initial=5,onChange=()=>{}}={}){
  const paint=value=>{
   const parsed=Number(value);
   const safe=Number.isFinite(parsed)?Math.max(1,Math.min(MAX_VEHICLES,Math.round(parsed))):5;
-  const quote=quoteFleet(safe);
+  const quote=pricing(safe);
   count=quote.count;
   input.value=String(count);
   input.max=String(MAX_VEHICLES);
@@ -65,5 +72,5 @@ export function wireFleetCalculator(root,{initial=5,onChange=()=>{}}={}){
  slider.addEventListener('input',()=>paint(slider.value));
  minus?.addEventListener('click',()=>paint(count-1));
  plus?.addEventListener('click',()=>paint(count+1));
- return {get quote(){return quoteFleet(count)},setCount:paint};
+ return {get quote(){return pricing(count)},setCount:paint};
 }
