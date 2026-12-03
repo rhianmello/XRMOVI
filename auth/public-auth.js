@@ -11,6 +11,9 @@ for(const button of document.querySelectorAll('[data-auth-mode]'))button.addEven
  confirm.hidden=mode!=='signup';confirm.querySelector('input').required=mode==='signup';passwordRow.hidden=false;passwordRow.querySelector('input').required=true;forgot.hidden=mode!=='signin';form.querySelector('[name=password]').setAttribute('autocomplete',mode==='signup'?'new-password':'current-password');
  submit.textContent=mode==='signup'?'Criar minha conta':'Entrar no painel';msg.textContent='';
 });
+if(new URLSearchParams(location.search).get('signup')==='1'){
+ document.querySelector('[data-auth-mode="signup"]')?.click();
+}
 forgot.addEventListener('click',()=>{mode='recover';document.querySelectorAll('[data-auth-mode]').forEach(b=>{b.classList.remove('active');b.setAttribute('aria-selected','false')});confirm.hidden=true;confirm.querySelector('input').required=false;passwordRow.hidden=true;passwordRow.querySelector('input').required=false;forgot.hidden=true;submit.textContent='Enviar link de recuperação';msg.textContent='Informe seu e-mail para receber o link de redefinição.';form.querySelector('[name=email]').focus();});
 let client;
 try{const response=await fetch('./v3/config.json',{cache:'no-store'});if(!response.ok)throw Error('Configuração indisponível');const config=await response.json();client=createClient(config.supabaseUrl,config.supabaseAnonKey)}catch(e){msg.textContent='Serviço temporariamente indisponível: '+e.message;submit.disabled=true}
@@ -72,7 +75,12 @@ form.addEventListener('submit',async event=>{
   }
   if(mode==='signup'){
    if(password!==data.get('confirmation'))throw Error('As senhas não coincidem.');
-   const {data:created,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:new URL('./?login=1#acesso',location.href).href,data:{signup_product:'xrmovi',signup_origin:'xrmovi.com.br'}}});
+   const confirmationUrl=new URL('./?login=1#acesso',location.href);
+   const requested=new URLSearchParams(location.search);
+   if(requested.has('trial'))confirmationUrl.searchParams.set('trial','1');
+   if(requested.get('plan')==='pro')confirmationUrl.searchParams.set('plan','pro');
+   if(/^\d{1,3}$/.test(requested.get('vehicles')||''))confirmationUrl.searchParams.set('vehicles',requested.get('vehicles'));
+   const {data:created,error}=await client.auth.signUp({email,password,options:{emailRedirectTo:confirmationUrl.href,data:{signup_product:'xrmovi',signup_origin:'xrmovi.com.br'}}});
    if(error)throw error;
    window.XrmoviAnalytics?.track('sign_up',{location:'registration'});
    if(!created.session){msg.textContent='Conta criada. Confirme seu e-mail e depois faça login.';return}
@@ -80,7 +88,14 @@ form.addEventListener('submit',async event=>{
    const {data:logged,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;if(!logged?.session)throw Error('Não foi possível confirmar sua sessão. Tente novamente.');
   }
   // Route the platform owner to the protected administration area.
+  const requested=new URLSearchParams(location.search);
   let destination=dashboard;
+  if(requested.has('trial')||requested.get('plan')==='pro'){
+    const panel=new URL(dashboard);
+    panel.hash='subscription';
+    if(requested.get('vehicles'))panel.searchParams.set('vehicles',requested.get('vehicles'));
+    destination=panel.href;
+  }
   const {data:isAdmin,error:adminError}=await client.rpc('xrmovi_platform_is_admin');
   if(!adminError&&isAdmin===true){
     window.XrmoviAnalytics?.setInternal?.(true);

@@ -44,9 +44,14 @@ test('public sales pages have internal links, factual prices and structured cont
  assert.ok(home.includes('href="/controle-quilometragem-qr-code/"'));
  const prices=read('preco-sistema-gestao-frotas/index.html');
  const qr=read('controle-quilometragem-qr-code/index.html');
- for(const price of ['R$ 19,90','R$ 39,90','R$ 79,90','R$ 149,90']) assert.ok(prices.includes(price));
+ for(const price of ['R$ 29,90','R$ 49,90','R$ 89,90','R$ 159,90']) assert.ok(prices.includes(price),price);
  assert.ok(prices.includes('/pricing/fleet-pricing.js'));
- assert.ok(prices.includes('vehicles=5&amp;trial=1'));
+ assert.ok(prices.includes('login=1&amp;signup=1'));
+ assert.match(home,/plano gratuito permanente/i);
+ assert.match(home,/três veículos e três motoristas ativos/i);
+ for(const tool of ['calculadora-consumo-combustivel','simulador-custo-frota','planilha-controle-frotas']){
+  assert.ok(read(tool+'/index.html').includes('login=1&amp;signup=1'),tool+' leads to the Free registration');
+ }
  assert.match(qr,/foto do hodômetro/i);
  assert.match(qr,/não é um rastreador GPS/i);
  for(const html of [prices,qr]){
