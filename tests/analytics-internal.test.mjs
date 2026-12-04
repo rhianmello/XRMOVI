@@ -10,21 +10,24 @@ const auth=read('auth/public-auth.js');
 const presence=read('analytics/xrmovi-presence.js').replace(/^import .*$/m,'');
 const KEY='xrmovi_ga4_internal_admin_v1';
 
-function boot(initial={}) {
+function boot(initial={},consent='denied') {
  const items=new Map(Object.entries(initial));
  const localStorage={
   getItem:key=>items.has(key)?items.get(key):null,
   setItem:(key,value)=>items.set(key,String(value)),
   removeItem:key=>items.delete(key)
  };
- const window={};
- const document={readyState:'loading',addEventListener(){}};
- vm.runInNewContext(analytics,{
+ const events=[];
+ const window={gtag:(...args)=>events.push(args)};
+ const document={readyState:'loading',cookie:'',addEventListener(){}};
+ const source=analytics.replace(/\}\)\(\);\s*$/,'status = testConsent; loaded = true;})();');
+ vm.runInNewContext(source,{
   window,document,localStorage,
+  testConsent:consent,
   Date,JSON,Number,URL,URLSearchParams,setTimeout,clearTimeout,
   location:{hostname:'xrmovi.com.br',origin:'https://xrmovi.com.br',pathname:'/',search:''}
  });
- return {api:window.XrmoviAnalytics,items};
+ return {api:window.XrmoviAnalytics,items,events};
 }
 
 test('verified owner flag excludes only this browser and expires',()=>{
@@ -86,4 +89,17 @@ test('verified platform administrators do not publish visits or operational pres
   });
   assert.deepEqual(calls,expected);
  }
+});
+
+test('commercial transition telemetry requires consent and records actual changes once per observation',()=>{
+ const key='company-identifier-only-local';
+ const rejected=boot();
+ rejected.api.observeSubscription(key,'free');
+ rejected.api.observeSubscription(key,'paid');
+ assert.equal(rejected.events.length,0);
+ assert.equal(rejected.items.size,0);
+ const accepted=boot({},'accepted');
+ for(const state of ['free','trial','paid','paid','blocked','free','free'])accepted.api.observeSubscription(key,state);
+ assert.deepEqual(accepted.events.map(event=>event[1]),['xrmovi_upgrade_completed','xrmovi_downgrade_completed']);
+ assert.ok(!JSON.stringify(accepted.events).includes(key));
 });

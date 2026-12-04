@@ -7,7 +7,8 @@ var allowed=new Set([
  'xrmovi_free_registration_completed','xrmovi_trial_started','xrmovi_trial_ended','xrmovi_first_dashboard',
  'xrmovi_first_vehicle','xrmovi_first_driver','xrmovi_first_fuel','xrmovi_first_maintenance',
  'xrmovi_free_limit_reached','xrmovi_pro_feature_attempt','xrmovi_upgrade_offer_viewed',
- 'xrmovi_contract_click','xrmovi_checkout_started','xrmovi_subscription_canceled'
+ 'xrmovi_contract_click','xrmovi_checkout_started','xrmovi_subscription_canceled',
+ 'xrmovi_upgrade_completed','xrmovi_downgrade_completed'
 ]);
 var features=new Set(['financial','alerts','documents','staff','qr','vehicles','drivers']);
 var status=null,loaded=false,box,notice;
@@ -143,11 +144,20 @@ function clearAnalyticsCookies(){
    document.cookie=encodeURIComponent(name)+'=; Max-Age=0; path=/; SameSite=Lax';
  });
 }
+function clearLocalAnalytics(){
+ try{
+  localStorage.removeItem(ATTR_KEY);
+  for(var i=localStorage.length-1;i>=0;i--){
+   var key=localStorage.key(i);
+   if(key?.startsWith('xrmovi_analytics_milestone_v1:')||key?.startsWith('xrmovi_analytics_access_v1:'))localStorage.removeItem(key);
+  }
+ }catch(e){}
+}
 function save(value){
  status=value;
  try{localStorage.setItem(KEY,value);if(value==='accepted')localStorage.setItem('xrmovi_monitor_count_consent_v1','yes');else localStorage.removeItem('xrmovi_monitor_count_consent_v1');}catch(e){}
  if(value==='accepted'){captureCampaign();startTag();}
- else {try{localStorage.removeItem(ATTR_KEY)}catch(e){}if(loaded){consent(false);clearAnalyticsCookies();}}
+ else {clearLocalAnalytics();if(loaded){consent(false);clearAnalyticsCookies();}}
  box.hidden=true;
  if(notice)notice.textContent=isInternal()?'Acessos administrativos excluídos da medição.':value==='accepted'?'Medição analítica ativada.':'Medição analítica desativada.';
  window.dispatchEvent(new CustomEvent('xrmovi:analytics-consent-changed',{detail:{consent:value}}));
@@ -171,7 +181,21 @@ function trackOnce(name,localScope,data){
  try{localStorage.setItem(key,'1');}catch(e){}
  return true;
 }
-window.XrmoviAnalytics=Object.freeze({track:track,trackOnce:trackOnce,syncAttribution:syncAttribution,syncPurchaseIdentity:syncPurchaseIdentity,getConsent:function(){return status;},isInternal:isInternal,setInternal:setInternal});
+function observeSubscription(localScope,accessState){
+ if(!['free','trial','paid','exempt'].includes(accessState)||status!=='accepted'||isInternal())return;
+ var key='xrmovi_analytics_access_v1:'+localScope;
+ var previous;
+ try{
+  previous=localStorage.getItem(key);
+  localStorage.setItem(key,accessState);
+ }catch(e){return;}
+ if((previous==='free'||previous==='trial')&&accessState==='paid'){
+  track('xrmovi_upgrade_completed',{plan:'pro',location:'subscription'});
+ }else if(previous==='paid'&&accessState==='free'){
+  track('xrmovi_downgrade_completed',{location:'subscription'});
+ }
+}
+window.XrmoviAnalytics=Object.freeze({track:track,trackOnce:trackOnce,observeSubscription:observeSubscription,syncAttribution:syncAttribution,syncPurchaseIdentity:syncPurchaseIdentity,getConsent:function(){return status;},isInternal:isInternal,setInternal:setInternal});
 function element(tag,text,cls){
  var n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;
 }

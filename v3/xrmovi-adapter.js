@@ -253,6 +253,7 @@ async function checkSubscriptionAccess(){
  const fuelHeading=el('fuel-panel')?.querySelector('header h2');
  if(fuelHeading)fuelHeading.textContent=currentGrant('vehicle_ranking')?'Ranking de abastecimentos no mês':'Abastecimentos do mês';
  lastAccessState=state;
+ if(company.role==='owner')window.XrmoviAnalytics?.observeSubscription(cid,state?.access_state);
  if(state?.tier==='free'&&company.role==='owner'&&state.trial_end&&Date.parse(state.trial_end)<=Date.parse(state.server_now)){
   window.XrmoviAnalytics?.trackOnce('xrmovi_trial_ended',cid,{location:'subscription'});
  }
