@@ -2,7 +2,14 @@
 (function(){
 'use strict';
 var GA_ID='G-1Z1PSN1SJD',KEY='xrmovi_ga4_consent_v1';
-var allowed={xrmovi_view_plans:1,xrmovi_contact:1,xrmovi_signup_start:1,xrmovi_demo_open:1,xrmovi_demo_complete:1,sign_up:1,xrmovi_trial_started:1};
+var allowed=new Set([
+ 'xrmovi_view_plans','xrmovi_contact','xrmovi_signup_start','xrmovi_demo_open','xrmovi_demo_complete','sign_up',
+ 'xrmovi_free_registration_completed','xrmovi_trial_started','xrmovi_trial_ended','xrmovi_first_dashboard',
+ 'xrmovi_first_vehicle','xrmovi_first_driver','xrmovi_first_fuel','xrmovi_first_maintenance',
+ 'xrmovi_free_limit_reached','xrmovi_pro_feature_attempt','xrmovi_upgrade_offer_viewed',
+ 'xrmovi_contract_click','xrmovi_checkout_started','xrmovi_subscription_canceled'
+]);
+var features=new Set(['financial','alerts','documents','staff','qr','vehicles','drivers']);
 var status=null,loaded=false,box,notice;
 
 var ATTR_KEY='xrmovi_campaign_first_touch_v1',ATTR_AGE=30*24*60*60*1000;
@@ -146,15 +153,25 @@ function save(value){
  window.dispatchEvent(new CustomEvent('xrmovi:analytics-consent-changed',{detail:{consent:value}}));
 }
 function track(name,data){
- if(status!=='accepted'||isInternal()||!loaded||!allowed[name]||typeof window.gtag!=='function')return;
+ if(status!=='accepted'||isInternal()||!loaded||!allowed.has(name)||typeof window.gtag!=='function')return false;
  data=data||{};
  var args={page_location:page()};
  if(typeof data.plan==='string'&&['start','pro','business','advanced','enterprise'].indexOf(data.plan)>=0)args.plan=data.plan;
- if(typeof data.location==='string'&&['landing','seo','navigation','hero','plans','footer','preview','registration','qr_demo'].indexOf(data.location)>=0)args.click_location=data.location;
+ if(typeof data.location==='string'&&['landing','seo','navigation','hero','plans','footer','preview','registration','qr_demo','subscription','onboarding','dashboard'].indexOf(data.location)>=0)args.click_location=data.location;
+ if(features.has(data.feature))args.feature=data.feature;
+ if(data.checkout==='card'||data.checkout==='pix')args.checkout_method=data.checkout;
  if(name==='sign_up')args.method='email';
  window.gtag('event',name,args);
+ return true;
 }
-window.XrmoviAnalytics=Object.freeze({track:track,syncAttribution:syncAttribution,syncPurchaseIdentity:syncPurchaseIdentity,getConsent:function(){return status;},isInternal:isInternal,setInternal:setInternal});
+function trackOnce(name,localScope,data){
+ var key='xrmovi_analytics_milestone_v1:'+name+':'+localScope;
+ try{if(localStorage.getItem(key))return false;}catch(e){}
+ if(!track(name,data))return false;
+ try{localStorage.setItem(key,'1');}catch(e){}
+ return true;
+}
+window.XrmoviAnalytics=Object.freeze({track:track,trackOnce:trackOnce,syncAttribution:syncAttribution,syncPurchaseIdentity:syncPurchaseIdentity,getConsent:function(){return status;},isInternal:isInternal,setInternal:setInternal});
 function element(tag,text,cls){
  var n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;
 }
@@ -175,11 +192,14 @@ function banner(){
 function instrument(){
  document.addEventListener('click',function(e){
   if(!e.target||!e.target.closest)return;
-  if(e.target.closest('[data-auth-mode="signup"]')){track('xrmovi_signup_start',{location:'registration'});return;}
+  if(e.target.closest('[data-auth-mode="signup"]')){if(e.isTrusted)track('xrmovi_signup_start',{location:'registration'});return;}
   if(e.target.closest('[data-demo]')){track('xrmovi_demo_open',{location:'preview'});return;}
   var a=e.target.closest('a[href]');if(!a)return;
   var u;try{u=new URL(a.href,location.href);}catch(err){return;}
   var inQrDemo=Boolean(a.closest('#demo-qr'));
+  if(u.origin===location.origin&&u.searchParams.get('signup')==='1'){
+   track('xrmovi_signup_start',{location:location.pathname==='/'?'landing':'seo'});return;
+  }
   if(u.origin===location.origin&&u.hash==='#demo-qr'){track('xrmovi_demo_open',{location:'qr_demo'});return;}
   var planContainer=a.closest('.plan'),planLabel=(planContainer&&planContainer.querySelector('h2,h3')||{}).textContent||'';
   planLabel=planLabel.toLowerCase();

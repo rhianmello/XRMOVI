@@ -3,7 +3,7 @@
 <meta name="robots" content="noindex, nofollow"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#071725"><title>XRMOVI | Gestão comercial e clientes</title>
 <link rel="stylesheet" href="./seo-panel.css?v=20261103-1">
-<link rel="stylesheet" href="./conversions-panel.css?v=20261105-1">
+<link rel="stylesheet" href="./conversions-panel.css?v=20261204-freemium">
 <link rel="stylesheet" href="./trial-panel.css?v=20261114-1">
 <style>
 :root{color-scheme:dark;--bg:#061523;--panel:#0d2839;--panel2:#102f43;--line:#2d4f61;--mint:#4fe2b8;--muted:#9abacb;--white:#edfaff;--danger:#f58a9c;--gold:#eac47b}*{box-sizing:border-box}
@@ -284,7 +284,10 @@ footer{padding:20px;text-align:center;color:#849eae;font-size:11px}
   <section id="view-payments" class="panel tab-view" hidden><div class="panel-head"><h2>Recebimentos confirmados</h2><small>Mostra externos; opção acima permite auditar internos e pendentes</small></div><div class="customer-filter-bar" id="payments-commercial-filter"><span id="commercial-filter-label-payments">Exibindo clientes externos.</span><button class="btn ghost" id="commercial-filter-toggle-payments" type="button">Mostrar internos e testes</button></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Conta</th><th>Classificação</th><th>Valor</th><th>Provedor</th></tr></thead><tbody id="payments-body"></tbody></table></div></section>
   <section id="view-requests" class="panel tab-view" hidden><div class="panel-head"><h2>Solicitações de plano</h2><small>Acompanhe os interessados</small></div><div class="table-wrap"><table><thead><tr><th>Data</th><th>Empresa</th><th>Plano solicitado</th><th>Estado</th></tr></thead><tbody id="requests-body"></tbody></table></div></section>
   <section id="view-seo" class="tab-view" hidden aria-label="SEO e desempenho no Google"><p class="empty">Abra esta aba para consultar as métricas e a situação de indexação.</p></section>
-  <section id="view-conversions" class="tab-view" hidden aria-label="Aquisição de clientes e vendas verificadas"><p class="empty">Abra esta aba para consultar os pagamentos confirmados e a origem das campanhas.</p></section>
+  <section id="view-conversions" class="tab-view" hidden aria-label="Aquisição de clientes e vendas verificadas">
+   <section class="panel xrm-ceo-freemium" id="xrm-ceo-freemium"></section>
+   <div id="xrm-ceo-verified-conversions"><p class="empty">Abra esta aba para consultar os pagamentos confirmados e a origem das campanhas.</p></div>
+  </section>
   <section id="view-trials" class="tab-view" hidden aria-label="Quem iniciou o teste gratuito de 7 dias"><p class="empty">Abra esta aba para consultar os testes iniciados e a origem atribuída.</p></section>
  </div><!-- owner-workspace -->
  </div><!-- owner-layout -->
@@ -646,10 +649,32 @@ async function loadSeo(){
  }finally{seoIsLoading=false}
 }
 let conversionsIsLoading=false;
+let freemiumPanelReady=false;
+async function loadFreemiumPanel(){
+ if(freemiumPanelReady)return;
+ const root=el('xrm-ceo-freemium');
+ try{
+  const {setupFreemiumPanel}=await import('./freemium-panel.js?v=20261203-1');
+  const companies=new Map();
+  for(const account of info.accounts||[]){
+   for(const company of account.companies||[]){
+    if(typeof company.id==='string'&&company.name)companies.set(company.id,company.name);
+   }
+  }
+  setupFreemiumPanel(root,{
+   load:args=>rpc('admin_freemium_overview',args),
+   companies:[...companies].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'))
+  });
+  freemiumPanelReady=true;
+ }catch{
+  root.replaceChildren(node('p','Não foi possível abrir os indicadores Freemium.','empty'));
+ }
+}
 async function loadConversions(){
  if(conversionsIsLoading||!db)return;
  conversionsIsLoading=true;
- const root=el('view-conversions');
+ void loadFreemiumPanel();
+ const root=el('xrm-ceo-verified-conversions');
  root.replaceChildren(node('p','Consultando pagamentos confirmados…','empty'));
  try{
   const [data,module,ga4]=await Promise.all([rpc('marketing_admin_dashboard_verified'),import('./conversions-panel.js?v=20261113-external-v1'),rpc('ga4_admin_status')]);

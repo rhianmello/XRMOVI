@@ -7,6 +7,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const analytics=read('analytics/xrmovi-analytics.js');
 const admin=read('admin/index.html');
 const auth=read('auth/public-auth.js');
+const presence=read('analytics/xrmovi-presence.js').replace(/^import .*$/m,'');
 const KEY='xrmovi_ga4_internal_admin_v1';
 
 function boot(initial={}) {
@@ -65,4 +66,24 @@ test('analytics and attribution guard against owner/test traffic',()=>{
  assert.match(analytics,/async function syncAttribution\(client\)\{\s*if\(status!=='accepted'\|\|isInternal\(\)/);
  assert.match(analytics,/async function syncPurchaseIdentity\(client\)\{\s*if\(isInternal\(\)/);
  assert.doesNotMatch(analytics,/gtag\('event','purchase'/);
+});
+
+test('verified platform administrators do not publish visits or operational presence',async()=>{
+ for(const [isAdmin,expected] of [[true,[]],[false,['xrmovi_presence_ping','xrmovi_track_access','xrmovi-online-visitors-v1']]]){
+  const calls=[];
+  const db={
+   auth:{getUser:async()=>({data:{user:{id:'synthetic',email:'user@example.invalid'}}})},
+   async rpc(name){if(name==='xrmovi_platform_is_admin')return {data:isAdmin};calls.push(name);return {};},
+   channel(name){calls.push(name);return {subscribe(){}};},
+  };
+  await vm.runInNewContext('(async()=>{'+presence+'})()',{
+   createClient:()=>db,crypto:{randomUUID:()=>'local-test-id'},
+   fetch:async()=>({ok:true,json:async()=>({})}),console,
+   document:{visibilityState:'visible',querySelector:()=>null},
+   window:{addEventListener(){},setInterval(){}},
+   location:{pathname:'/v3/',hash:''},
+   sessionStorage:{getItem(){},setItem(){}},
+  });
+  assert.deepEqual(calls,expected);
+ }
 });

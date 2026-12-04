@@ -30,7 +30,7 @@ export function showXrmoviFreeOnboarding({ login, client, onCreated, onLogout })
   try{
    const {data,error}=await client.rpc('xrmovi_freemium_register',{company_name:form.elements.company.value.trim()});
    if(error||!data?.company_id)throw error||Error('Não foi possível criar a empresa.');
-   window.XrmoviAnalytics?.track('xrmovi_free_registration_completed',{location:'onboarding'});
+   window.XrmoviAnalytics?.trackOnce('xrmovi_free_registration_completed',data.company_id,{location:'onboarding'});
    await onCreated(data);
   }catch(error){message.textContent=error.message||'Não foi possível concluir o cadastro.'}
   finally{submit.disabled=false}

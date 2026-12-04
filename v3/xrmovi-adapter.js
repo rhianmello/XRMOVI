@@ -1,8 +1,8 @@
 import{createClient}from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 import {setupTrialCountdown} from './trial-countdown.js?v=20261115-trial7d-1';
-import { setupSubscriptionPanel } from './subscription-panel.js?v=20261203-history-1';
+import { setupSubscriptionPanel } from './subscription-panel.js?v=20261204-funnel';
 import { renewalNotice } from './renewal-reminder.js?v=20261103-reminders-2';
-import { showXrmoviOnboarding,showXrmoviFreeOnboarding } from './onboarding.js?v=20261203-free-1';
+import { showXrmoviOnboarding,showXrmoviFreeOnboarding } from './onboarding.js?v=20261204-funnel';
 import { createCompanyBranding } from './company-branding.js?v=20261113-6b-1';
 import { setupMileage } from './mileage.js?v=20261112-service-approval-1';
 import { setupVehicleExport } from './vehicle-export.js?v=20261106-vehicle-xlsx-1';
@@ -14,7 +14,7 @@ import { analyzeFuelQuality, litersMissing } from './fuel-quality.js?v=20261105-
 import { setupTrafficFines } from './fines-module.js?v=20261106-fines-1';
 import { createStaffAccess } from './staff-access.js?v=20261202-staff-1';
 import { createStaffPanel } from './staff-panel.js?v=20261202-staff-2';
-import { allowedFleetView, entitled, fleetViewAccess, renderFleetAccess } from './freemium-access.js?v=20261203-1';
+import { allowedFleetView, entitled, fleetViewAccess, renderFleetAccess, showFeatureOffer } from './freemium-access.js?v=20261203-2';
 import { setupBasicHistory } from './basic-history.js?v=20261203-1';
 let branding;
 let mileage=null;
@@ -49,6 +49,39 @@ const contextFor=cid=>accessContext?.companies?.find(entry=>entry.id===cid);
 const currentGrant=(module,operation='view')=>entitled(contextFor(company?.id),module,operation);
 const scopedRpc=(module,name,args,fallback=[])=>currentGrant(module)?rpc(name,args):Promise.resolve(fallback);
 const freeWorkspace=()=>contextFor(company?.id)?.tier==='free';
+let upgradeFeature=null;
+const dailyProductActivity=new Set();
+function recordProductActivity(feature=null){
+ const context=contextFor(company?.id);
+ if(!context||context.status!=='active'||paymentRequired||!currentGrant('overview'))return;
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo'}).format(new Date());
+ const key=[sessionUser?.id,context.id,date,feature].join(':');
+ if(dailyProductActivity.has(key))return;
+ dailyProductActivity.add(key);
+ void rpc('record_product_activity',{cid:context.id,p_feature:feature}).catch(()=>dailyProductActivity.delete(key));
+}
+function trackOffer(feature){
+ if(!freeWorkspace()||company?.role!=='owner')return;
+ recordProductActivity(feature);
+ const analytics=window.XrmoviAnalytics;
+ const location='navigation';
+ analytics?.track('xrmovi_pro_feature_attempt',{feature,location});
+ analytics?.track('xrmovi_upgrade_offer_viewed',{feature,location});
+}
+function openPlanOffer(feature){
+ upgradeFeature=feature;
+ page('subscription');
+}
+function showQuotaOffer(feature){
+ if(el('v3-edit-form').querySelector('[data-quota-offer]'))return;
+ trackOffer(feature);
+ window.XrmoviAnalytics?.track('xrmovi_free_limit_reached',{feature,location:'navigation'});
+ const button=document.createElement('button');
+ button.type='button';button.className='wide';button.dataset.quotaOffer=feature;
+ button.textContent='Conhecer o Pro';
+ button.onclick=()=>{closeWrite();openPlanOffer(feature)};
+ el('v3-edit-form').append(button);
+}
 const basicHistory=setupBasicHistory({rpc,getCompany:()=>company,hasExport:()=>currentGrant('simple_export','export'),notify:msg});
 async function authorizeExport(format){
  if(!company||paymentRequired)return false;
@@ -109,9 +142,16 @@ if(headerFilters){headerFilters.classList.toggle('hidden',!onlyDashboard);header
 const filterWrapper=document.querySelector('.xrm-hero-filters');
 if(filterWrapper){filterWrapper.hidden=!onlyDashboard;filterWrapper.style.display=onlyDashboard?'':'none';}
 const filterSummary=el('active-filter-summary');
-if(filterSummary){filterSummary.hidden=!onlyDashboard;filterSummary.style.display=onlyDashboard?'':'none';}document.querySelector('.xrm-header-contract')?.classList.toggle('hidden',name==='drivers');put('fleet-view-label',viewLabels[name]);document.title='XRMOVI | '+viewLabels[name];document.querySelector('.fleet-hero')?.classList.toggle('hidden',name!=='dashboard');if(el('fleet-mobile-view'))el('fleet-mobile-view').value=name;const month=el('fuel-ranking-month')?.closest('label');if(month)(name==='financial'?el('financial-period-slot'):document.querySelector('.fleet-ranking-filters'))?.append(month);if(push&&location.hash!=='#'+name)history.pushState(null,'','#'+name);window.scrollTo({top:0,behavior:'instant'});el('view-'+name)?.querySelector('h2')?.focus({preventScroll:true});renderFilterSummary();renderFleetAccess(contextFor(company?.id),name,()=>page('subscription'));window.dispatchEvent(new CustomEvent('xrmovi:assistant-view',{detail:{view:name}}))}
+if(filterSummary){filterSummary.hidden=!onlyDashboard;filterSummary.style.display=onlyDashboard?'':'none';}document.querySelector('.xrm-header-contract')?.classList.toggle('hidden',name==='drivers');put('fleet-view-label',viewLabels[name]);document.title='XRMOVI | '+viewLabels[name];document.querySelector('.fleet-hero')?.classList.toggle('hidden',name!=='dashboard');if(el('fleet-mobile-view'))el('fleet-mobile-view').value=name;const month=el('fuel-ranking-month')?.closest('label');if(month)(name==='financial'?el('financial-period-slot'):document.querySelector('.fleet-ranking-filters'))?.append(month);if(push&&location.hash!=='#'+name)history.pushState(null,'','#'+name);window.scrollTo({top:0,behavior:'instant'});el('view-'+name)?.querySelector('h2')?.focus({preventScroll:true});renderFilterSummary();renderFleetAccess(contextFor(company?.id),name,()=>openPlanOffer(name));window.dispatchEvent(new CustomEvent('xrmovi:assistant-view',{detail:{view:name}}))}
 all('[data-view]').forEach(x=>x.onclick=()=>page(x.dataset.view));window.addEventListener('popstate',()=>page(location.hash.slice(1),false));if(el('fleet-mobile-view'))el('fleet-mobile-view').onchange=e=>page(e.target.value);
 window.addEventListener('xrmovi:assistant-view',event=>{
+ const view=event.detail.view,context=contextFor(company?.id);
+ if(view!=='subscription')upgradeFeature=null;
+ if(fleetViewAccess(context,view)==='pro'||(view==='staff'&&context?.tier==='free'))trackOffer(view);
+ if(view==='dashboard'&&context?.status==='active'&&!paymentRequired&&currentGrant('overview')){
+  recordProductActivity();
+  if(context.role==='owner')window.XrmoviAnalytics?.trackOnce('xrmovi_first_dashboard',context.id,{location:'dashboard'});
+ }
  if(event.detail.view==='staff')staffPanel?.open();
  else staffPanel?.close();
  if(event.detail.view==='history'&&contextFor(company?.id))basicHistory.open(vehicles);
@@ -199,6 +239,9 @@ async function checkSubscriptionAccess(){
  const fuelHeading=el('fuel-panel')?.querySelector('header h2');
  if(fuelHeading)fuelHeading.textContent=currentGrant('vehicle_ranking')?'Ranking de abastecimentos no mês':'Abastecimentos do mês';
  lastAccessState=state;
+ if(state?.tier==='free'&&company.role==='owner'&&state.trial_end&&Date.parse(state.trial_end)<=Date.parse(state.server_now)){
+  window.XrmoviAnalytics?.trackOnce('xrmovi_trial_ended',cid,{location:'subscription'});
+ }
  paymentRequired=!state?.allowed;
  trialCountdown.sync(state);
  updatePaymentGateUI();
@@ -293,7 +336,7 @@ async function init({skipWizard=false,companyId=null}={}){
         await checkSubscriptionAccess();
       },
       onDataChanged:()=>checkSubscriptionAccess(),
-      onOpenTeam:()=>page('staff')
+      onOpenTeam:()=>page('staff'),getUpgradeFeature:()=>upgradeFeature
     });
   }
   await checkSubscriptionAccess();
@@ -633,7 +676,15 @@ if(attached instanceof File&&attached.size>0){
  if(!recordId)attachmentWarning='O cadastro foi salvo, mas não foi possível identificar o registro para anexar o arquivo.';
  else try{await uploadXrmRecordAttachment(companyId,entityKind,recordId,attached)}catch(error){attachmentWarning='O cadastro foi salvo, mas o anexo falhou: '+error.message}
 }
-closeWrite(true);if(company?.id===companyId){await load();if(attachmentWarning)msg(attachmentWarning);if(currentView()==='maintenance'&&!record&&kind==='expense'){el('expense-month').value=str('expense_date').slice(0,7);el('expense-search').value='';el('expense-category').value='';el('expense-status').value='all';setMaintenanceMode('expenses');renderRegistries()}else if(currentView()==='maintenance'&&!record&&kind==='maintenance'){el('maintenance-search').value='';el('maintenance-status').value='open';setMaintenanceMode('services');renderMaintenanceWorkspace()}document.querySelector('.fleet-view:not(.hidden) h2')?.focus({preventScroll:true});if(!attachmentWarning)msg(kind==='maintenance-complete'?'Manutenção concluída. Custos e KM/horímetro registrados.':'Registro salvo com sucesso.')}}catch(err){put('v3-edit-feedback',(draft.savedTaskId?'O serviço foi criado, mas o custo não foi salvo. Tente novamente: ':'Erro ao salvar: ')+err.message);if(err.code==='40001'){const refresh=document.createElement('button');refresh.type='button';refresh.className='wide';refresh.textContent='Atualizar detalhes';refresh.onclick=async()=>{await load();if(company?.id===companyId)(kind==='driver'||kind==='expense'?openRegistryAfterRefresh(kind,record.id):openMaintenanceDetails(record.id))};e.target.append(refresh)}}finally{draft.saving=false;button.disabled=false}};
+const firstOperationEvent={vehicle:'xrmovi_first_vehicle',driver:'xrmovi_first_driver',fuel:'xrmovi_first_fuel',maintenance:'xrmovi_first_maintenance'}[kind];
+if(!record&&firstOperationEvent&&contextFor(companyId)?.role==='owner'){
+ window.XrmoviAnalytics?.trackOnce(firstOperationEvent,companyId,{location:'dashboard'});
+}
+closeWrite(true);if(company?.id===companyId){await load();if(attachmentWarning)msg(attachmentWarning);if(currentView()==='maintenance'&&!record&&kind==='expense'){el('expense-month').value=str('expense_date').slice(0,7);el('expense-search').value='';el('expense-category').value='';el('expense-status').value='all';setMaintenanceMode('expenses');renderRegistries()}else if(currentView()==='maintenance'&&!record&&kind==='maintenance'){el('maintenance-search').value='';el('maintenance-status').value='open';setMaintenanceMode('services');renderMaintenanceWorkspace()}document.querySelector('.fleet-view:not(.hidden) h2')?.focus({preventScroll:true});if(!attachmentWarning)msg(kind==='maintenance-complete'?'Manutenção concluída. Custos e KM/horímetro registrados.':'Registro salvo com sucesso.')}}catch(err){put('v3-edit-feedback',(draft.savedTaskId?'O serviço foi criado, mas o custo não foi salvo. Tente novamente: ':'Erro ao salvar: ')+err.message);
+if(company?.id===companyId&&freeWorkspace()&&err.code==='23514'&&/^Limite de (veículos|motoristas) atingido/.test(err.message)){
+ showQuotaOffer(kind==='vehicle'?'vehicles':'drivers');
+}
+if(err.code==='40001'){const refresh=document.createElement('button');refresh.type='button';refresh.className='wide';refresh.textContent='Atualizar detalhes';refresh.onclick=async()=>{await load();if(company?.id===companyId)(kind==='driver'||kind==='expense'?openRegistryAfterRefresh(kind,record.id):openMaintenanceDetails(record.id))};e.target.append(refresh)}}finally{draft.saving=false;button.disabled=false}};
 function renderWriteUI(){for(const [id,label,kind]of [['assets-actions','+ Novo ativo','vehicle'],['fuel-actions','+ Registrar abastecimento','fuel']]){const root=el(id);if(!root)continue;root.replaceChildren();if(canWrite(kind,'create')){const button=document.createElement('button');button.type='button';button.className='fleet-button primary';button.textContent=label;button.onclick=()=>openWrite(kind);root.append(button)}}if(el('maintenance-new')){el('maintenance-new').hidden=!canWrite('maintenance','create');el('maintenance-new').onclick=()=>openWrite('maintenance')}}
 function updateMaintenanceCost(task){openWrite('maintenance-cost',task)}
 function completeMaintenance(task){openWrite('maintenance-complete',task)}
@@ -1642,7 +1693,7 @@ async function startXrmovi(){
   });
   staffPanel=createStaffPanel({
    client:sb,rpc,getCompany:()=>company,getContext:contextFor,getCompanies:()=>companies,
-   getAccessState:()=>lastAccessState,getUserId:()=>sessionUser?.id,onUpgrade:()=>page('subscription')
+   getAccessState:()=>lastAccessState,getUserId:()=>sessionUser?.id,onUpgrade:()=>openPlanOffer('staff')
   });
   branding=createCompanyBranding({
    client:sb,getCompany:()=>company,
@@ -1664,7 +1715,10 @@ async function startXrmovi(){
   mileage=setupMileage({
    client:sb,getCompany:()=>company,getVehicles:()=>vehicles,getFilteredIds:()=>filteredVehicleIds,
    onReload:()=>load(),canWrite:()=>canWrite('mileage','create'),onAlertsChange:renderFleetAlerts,
-   hasGrant:currentGrant,isFree:freeWorkspace,onUpgrade:()=>page('subscription'),
+   hasGrant:currentGrant,isFree:freeWorkspace,onUpgrade:()=>{
+    trackOffer('qr');
+    showFeatureOffer('qr',()=>openPlanOffer('qr'));
+   },
    onEditVehicle:vid=>{const record=vehicles.find(v=>v.id===vid);if(record)openWrite('vehicle',record)}
   });
   setupVehicleExport({

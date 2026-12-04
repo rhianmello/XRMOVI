@@ -7,10 +7,12 @@ try {
  const db=createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:false}});
  const {data:{user}}=await db.auth.getUser();
  const owner=user?.email?.toLowerCase()==='rhian.udm@gmail.com';
- const internal=window.XrmoviAnalytics?.isInternal?.()===true;
+ const markedInternal=window.XrmoviAnalytics?.isInternal?.()===true;
+ const platformRole=user?.id&&!owner&&!markedInternal?await db.rpc('xrmovi_platform_is_admin'):null;
+ const internal=owner||markedInternal||Boolean(platformRole?.error)||platformRole?.data===true;
  // Only signed-in users publish a user-scoped heartbeat; no identity enters
  // the anonymous public Presence channel.
- if(user?.id&&!owner){
+ if(user?.id&&!internal){
   const ping=async()=>{
    if(document.visibilityState!=='visible')return;
    try{const {error}=await db.rpc('xrmovi_presence_ping');if(error)throw error}
@@ -45,7 +47,7 @@ try {
   window.addEventListener('xrmovi:assistant-view',e=>{if(allowed.has(e?.detail?.view))void track('open',e.detail.view)});
   window.setInterval(()=>void track('heartbeat'),45000);
  }
- if(!owner&&!internal){
+ if(!internal){
   const id=(()=>{try{let v=sessionStorage.getItem('xrmovi_presence_id');if(!v){v=crypto.randomUUID();sessionStorage.setItem('xrmovi_presence_id',v)}return v}catch{return crypto.randomUUID()}})();
   const channel=db.channel('xrmovi-online-visitors-v1',{config:{presence:{key:id,enabled:true}}});
   let joined=false,pageOpen=true;

@@ -4,13 +4,16 @@ import {createPaymentEmailNotice} from './payment-email-notice.js?v=20261105-pla
 import {renewalNotice} from './renewal-reminder.js?v=20261103-reminders-2';
 // XRMOVI | Central de assinatura — todas as gravações passam por RPCs autenticadas.
 // Nunca decide cotas pelo navegador: o banco aplica regras nas inserções.
-export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDataChanged,onOpenTeam}){
+export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDataChanged,onOpenTeam,getUpgradeFeature}){
  const root=document.getElementById('xrm-subscription-content');
  const nav=document.getElementById('xrm-subscriptions-nav');
  if(!root)return {refresh:async()=>{}};
  let current=null,loading=false,request=0;
  let availablePlans=[];
  const money=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+ const trackCheckout=(name,checkout)=>window.XrmoviAnalytics?.track(name,{
+  location:'subscription',plan:'pro',feature:getUpgradeFeature?.(),checkout
+ });
  const formatDate=v=>v?new Date(v).toLocaleDateString('pt-BR'):'—';
  const text=(id,value)=>{const target=root.querySelector('#'+id);if(target)target.textContent=String(value);};
  const css=document.createElement('style');
@@ -317,6 +320,7 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
      throw new Error(explanation);
     }
     if(data?.status!=='canceled'||data.provider_confirmed!==true)throw new Error('O provedor não confirmou o cancelamento.');
+    trackCheckout('xrmovi_subscription_canceled','card');
     await refresh();await onDataChanged?.();
     feedback('xrm-bill-cancel-feedback','Renovação cancelada no Mercado Pago. Nenhuma nova mensalidade será cobrada nesta assinatura.');
    }catch(err){feedback('xrm-bill-cancel-feedback',err?.message||'Não foi possível concluir o cancelamento.',true)}
@@ -398,8 +402,10 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
   if(!billingReady)return;
   const current=getCompany();
   if(!current){feedback('xrm-bill-plan-feedback','Selecione a empresa.',true);return;}
+  trackCheckout('xrmovi_contract_click','pix');
   try{
    await ensureCheckoutCapacity();
+   trackCheckout('xrmovi_checkout_started','pix');
    openPixCheckout({client,companyId:current.id,onPaid:async()=>{
     await refresh();await onDataChanged?.();
     feedback('xrm-bill-plan-feedback','Pix confirmado. Sua assinatura foi liberada.');
@@ -490,10 +496,12 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
  checkoutButton.addEventListener('click',async()=>{
   if(!billingReady)return;
   const base=getCompany();if(!base)return;
+  trackCheckout('xrmovi_contract_click','card');
   checkoutButton.disabled=true;feedback('xrm-bill-plan-feedback','Verificando a assinatura existente e preparando o checkout. Não será criada uma cobrança duplicada...');
   try{
    const verifiedQuote=await ensureCheckoutCapacity();
    const chosen=verifiedQuote.code;
+   trackCheckout('xrmovi_checkout_started','card');
    const {data,error}=await client.functions.invoke('xrmovi-create-subscription',{
     body:{company_id:base.id,plan:chosen}
    });

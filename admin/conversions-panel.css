@@ -7,3 +7,8 @@
 #view-conversions table{min-width:780px}
 @media(max-width:900px){.conversion-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.conversion-metrics{gap:8px;padding:10px}.conversion-metric{padding:10px}.conversion-metric strong{font-size:20px}}
+.xrm-ceo-freemium{margin-bottom:16px;padding:18px}
+.xrm-ceo-freemium-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.xrm-ceo-freemium-filters div{display:grid;gap:5px}
+.xrm-ceo-freemium-filters select{width:100%;min-height:38px;padding:6px;color:var(--text,#edf9ff);background:var(--panel,#173047);border:1px solid var(--line,#547383);border-radius:6px}
+.xrm-ceo-freemium-demand{display:grid;gap:5px;padding-inline-start:24px}
