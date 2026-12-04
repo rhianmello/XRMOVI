@@ -1,6 +1,6 @@
 import{createClient}from 'https://esm.sh/@supabase/supabase-js@2.58.0';
 import {setupTrialCountdown} from './trial-countdown.js?v=20261115-trial7d-1';
-import { setupSubscriptionPanel } from './subscription-panel.js?v=20261204-funnel';
+import { setupSubscriptionPanel } from './subscription-panel.js?v=20261204-notices';
 import { renewalNotice } from './renewal-reminder.js?v=20261103-reminders-2';
 import { showXrmoviOnboarding,showXrmoviFreeOnboarding } from './onboarding.js?v=20261204-funnel';
 import { createCompanyBranding } from './company-branding.js?v=20261113-6b-1';

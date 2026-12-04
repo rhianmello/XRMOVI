@@ -66,6 +66,7 @@ Deno.serve(async(req:Request)=>{
       '<p><strong>Vencimento:</strong> '+date+'</p>'+
       '<p><strong>Pagamento:</strong> '+(pix?'Pix mensal (manual)':'Cartão (automático)')+'</p></div>'+
       '<p style="line-height:1.7">'+esc(instructions)+'</p>'+
+      '<p>Se o período pago terminar, você pode continuar usando o XRMOVI Free dentro dos seus limites e manter o histórico cadastrado.</p>'+
       '<p><a href="'+link+'" style="display:inline-block;border-radius:10px;padding:12px 19px;background:#107d6e;color:#fff;text-decoration:none;font-weight:700">Abrir Minha assinatura</a></p>'+
       '<p style="font-size:12px;color:#687f8a;margin-top:26px">Aviso de serviço. Não envie comprovantes ou dados de cartão por e-mail. Apenas o sistema confirma pagamentos.</p></div>';
     const response=await fetch("https://api.resend.com/emails",{

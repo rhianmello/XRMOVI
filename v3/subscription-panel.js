@@ -616,7 +616,10 @@ export function setupSubscriptionPanel({client,getCompany,onCompanyCreated,onDat
    text('xrm-bill-plan','XRMOVI Free');
    text('xrm-bill-price','R$ 0');
    text('xrm-bill-status','Gratuito permanente');
-   text('xrm-bill-details','Sua empresa pode continuar usando o Free sem prazo e sem dados de pagamento.');
+   const expiredTrial=info.trial_end&&new Date(info.trial_end)<=new Date();
+   const expiredPaid=info.paid_through&&new Date(info.paid_through)<=new Date();
+   const change=expiredPaid?'Seu período pago terminou. ':expiredTrial?'Seu teste Pro terminou. ':'';
+   text('xrm-bill-details',change+'Sua empresa pode continuar usando o Free sem prazo e sem dados de pagamento.');
    feedback('xrm-bill-feedback',effective.selection_required?'Escolha quais registros permanecerão ativos no Free.':'');
   }
   void renderFreeSelection(info);
