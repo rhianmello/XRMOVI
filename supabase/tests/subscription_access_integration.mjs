@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-export async function runSubscriptionAccessIntegration({ authUrl, restUrl, serviceToken, anonToken, db }) {
+export async function runSubscriptionAccessIntegration({ authUrl, restUrl, serviceToken, anonToken, db, browserRoles = false }) {
   for (const url of [authUrl, restUrl]) {
     assert.equal(new URL(url).origin, url);
     assert.equal(new URL(url).hostname, '127.0.0.1');
@@ -59,4 +59,13 @@ export async function runSubscriptionAccessIntegration({ authUrl, restUrl, servi
   assert.equal((await rpc('account_overview',owner.token,{ cid:other.data.company_id })).status,403);
   assert.equal((await rpc('subscription_history',owner.token,{ cid })).data.events[0].kind,'trial_started');
   console.log('OK: GoTrue e PostgREST autorizaram o titular Free e Pro e recusaram funcionário administrador, CEO, outro titular e visitante para as duas RPCs.');
+
+  if (browserRoles) {
+    const permission = await rpc('staff_set_access',owner.token,{
+      cid,p_user:employee.id,p_role:'administrator',p_permissions:[{module:'overview',operation:'view'}],
+    });
+    assert.equal(permission.status,200);
+    const { runBrowserCommercialRoles } = await import('./browser_commercial_roles.mjs');
+    await runBrowserCommercialRoles({ authUrl, restUrl, freeOwner:differentOwner, proOwner:owner, employee, ceo });
+  }
 }
