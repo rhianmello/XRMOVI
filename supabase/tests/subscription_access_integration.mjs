@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
-export async function runSubscriptionAccessIntegration({ authUrl, restUrl, serviceToken, anonToken, db, browserRoles = false }) {
+export async function runSubscriptionAccessIntegration({ authUrl, restUrl, serviceToken, anonToken, db, browserRoles = false, legacyRoot }) {
   for (const url of [authUrl, restUrl]) {
     assert.equal(new URL(url).origin, url);
     assert.equal(new URL(url).hostname, '127.0.0.1');
@@ -24,6 +25,14 @@ export async function runSubscriptionAccessIntegration({ authUrl, restUrl, servi
     const login = await post(authUrl,'/token?grant_type=password',null,{ email,password });
     assert.equal(login.status,200);
     return { id: login.data.user.id, token: login.data.access_token };
+  }
+  if(legacyRoot){
+    const holder=await identity('legacy-holder');
+    await db.query("select set_config('xrmovi.test_owner',$1,false)",[holder.id]);
+    await db.query(await readFile(new URL('./legacy_subscription_before.sql',import.meta.url),'utf8'));
+    const {runBrowserLegacyCompatibility}=await import('./browser_commercial_roles.mjs');
+    await runBrowserLegacyCompatibility({authUrl,restUrl,holder,legacyRoot});
+    return;
   }
   const owner = await identity('owner');
   const employee = await identity('employee-admin');

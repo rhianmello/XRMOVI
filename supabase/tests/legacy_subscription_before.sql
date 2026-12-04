@@ -15,14 +15,15 @@ $function$;
 
 do $fixture$
 declare
-  holder uuid := gen_random_uuid();
+  holder uuid := coalesce(nullif(current_setting('xrmovi.test_owner',true),'')::uuid,gen_random_uuid());
   account uuid;
   company uuid;
   checkout uuid;
   driver uuid;
   paid_until timestamptz := now()+interval '19 days';
 begin
-  insert into auth.users(id,email,email_confirmed_at) values (holder,'legacy-holder@example.invalid',now());
+  insert into auth.users(id,email,email_confirmed_at) values (holder,'legacy-holder@example.invalid',now())
+    on conflict (id) do nothing;
   insert into xrmovi.billing_accounts(owner_id,plan_code,status,paid_through,provider,provider_subscription_id)
     values (holder,'fleet_5','active',paid_until,'mercadopago','fixture-existing-contract') returning id into account;
   insert into xrmovi.companies(name) values ('Frota sintética legada') returning id into company;

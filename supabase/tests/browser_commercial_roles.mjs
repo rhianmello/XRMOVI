@@ -20,10 +20,7 @@ export function createClient() {
   };
 }`;
 
-export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, proOwner, employee, collaborator, ceo }) {
-  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-  const browser = await chromium.launch({headless:true});
-  async function open(actor,route) {
+async function openBrowser(browser,{authUrl,restUrl},actor,route,sourceRoot=root) {
     const page=await browser.newPage({viewport:{width:1366,height:860},serviceWorkers:'block'});
     const request = async (url,body) => {
       const headers={Authorization:'Bearer '+actor.token,'Content-Type':'application/json'};
@@ -44,8 +41,8 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
       }
       if(url.origin!==origin)return interception.fulfill({status:404,body:''});
       const filename=url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname;
-      const file=resolve(root,filename.slice(1));
-      if(!file.startsWith(root.replace(/[\\/]+$/,'')+sep)||!(await stat(file).catch(()=>null))?.isFile()){
+      const file=resolve(sourceRoot,filename.slice(1));
+      if(!file.startsWith(sourceRoot.replace(/[\\/]+$/,'')+sep)||!(await stat(file).catch(()=>null))?.isFile()){
         return interception.fulfill({status:404,body:''});
       }
       return interception.fulfill({contentType:mime[extname(file)]||'application/octet-stream',body:await readFile(file)});
@@ -54,7 +51,12 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
     const consent=page.getByRole('button',{name:'Recusar',exact:true});
     if(await consent.isVisible())await consent.click();
     return page;
-  }
+}
+
+export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, proOwner, employee, collaborator, ceo }) {
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const browser = await chromium.launch({headless:true});
+  const open=(actor,route)=>openBrowser(browser,{authUrl,restUrl},actor,route);
   try {
     const free=await open(freeOwner,'/v3/');
     await free.waitForFunction(()=>document.body.dataset.xrmTier==='free',null,{timeout:8000});
@@ -115,5 +117,22 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
     assert.equal(result.data.linked_employees,2);
     await management.close();
     console.log('OK: Chromium → Auth/PostgREST para titular Free, titular em Pro trial, gestor, colaborador e CEO. Três veículos e três motoristas cadastrados, quarta tentativa de cada tipo bloqueada.');
+  } finally {await browser.close();}
+}
+
+export async function runBrowserLegacyCompatibility({authUrl,restUrl,holder,legacyRoot}) {
+  const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+  const browser=await chromium.launch({headless:true});
+  try {
+    for(const sourceRoot of [legacyRoot,root]){
+      const page=await openBrowser(browser,{authUrl,restUrl},holder,'/v3/#subscription',sourceRoot);
+      await page.locator('#xrm-bill-status').getByText('Ativa',{exact:true}).waitFor({timeout:8000});
+      assert.match(await page.locator('#xrm-bill-price').textContent(),/19,90/);
+      assert.equal(await page.locator('#xrm-bill-cancel-section').isVisible(),true);
+      await page.locator('.fleet-main-nav [data-view="assets"]').click();
+      await page.locator('#view-assets').getByText('LEG1A23',{exact:true}).filter({visible:true}).first().waitFor({timeout:6000});
+      await page.close();
+    }
+    console.log('OK: UI publicada 8bd297a e candidata acessam o backend migrado, mantendo assinatura ativa a R$ 19,90 e veículo legado visível.');
   } finally {await browser.close();}
 }
