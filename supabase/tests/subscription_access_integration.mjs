@@ -65,7 +65,14 @@ export async function runSubscriptionAccessIntegration({ authUrl, restUrl, servi
       cid,p_user:employee.id,p_role:'administrator',p_permissions:[{module:'overview',operation:'view'}],
     });
     assert.equal(permission.status,200);
+    const collaborator = await identity('collaborator');
+    await db.query("insert into xrmovi.memberships(company_id,user_id,role) values ($1,$2,'collaborator')",[cid,collaborator.id]);
+    await db.query('insert into xrmovi.staff_members(company_id,user_id,full_name) values ($1,$2,$3)',[cid,collaborator.id,'Colaborador da frota']);
+    const grant = await rpc('staff_set_access',owner.token,{
+      cid,p_user:collaborator.id,p_role:'collaborator',p_permissions:[{module:'vehicles',operation:'view'}],
+    });
+    assert.equal(grant.status,200);
     const { runBrowserCommercialRoles } = await import('./browser_commercial_roles.mjs');
-    await runBrowserCommercialRoles({ authUrl, restUrl, freeOwner:differentOwner, proOwner:owner, employee, ceo });
+    await runBrowserCommercialRoles({ authUrl, restUrl, freeOwner:differentOwner, proOwner:owner, employee, collaborator, ceo });
   }
 }

@@ -82,6 +82,20 @@ function showQuotaOffer(feature){
  button.onclick=()=>{closeWrite();openPlanOffer(feature)};
  el('v3-edit-form').append(button);
 }
+function appendRecordPlanOffer(form,label,feature){
+ if(!freeWorkspace()||company?.role!=='owner')return;
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='wide fleet-button';
+ button.textContent='🔒 '+label+' · Pro';
+ button.onclick=()=>{
+  if(v3Editing?.saving)return;
+  if(feature)trackOffer(feature);
+  closeWrite();
+  openPlanOffer(feature);
+ };
+ form.append(button);
+}
 const basicHistory=setupBasicHistory({rpc,getCompany:()=>company,hasExport:()=>currentGrant('simple_export','export'),notify:msg});
 async function authorizeExport(format){
  if(!company||paymentRequired)return false;
@@ -482,6 +496,8 @@ else if(kind==='vehicle'){form.append(field('plate','Placa / identificação','t
  if(record?.id){
   const reason=field('status_reason','Motivo da mudança de situação (opcional)','text','');
   reason.classList.add('wide');reason.querySelector('input').maxLength=240;form.append(reason);
+ }
+ if(record?.id&&currentGrant('activities')){
   const log=document.createElement('details');log.className='wide xrm-oil-vehicle-note';
   const title=document.createElement('summary');title.textContent='Histórico de mudanças de situação';
   const content=document.createElement('div');content.textContent='Carregando histórico…';
@@ -493,6 +509,15 @@ else if(kind==='vehicle'){form.append(field('plate','Placa / identificação','t
    for(const e of entries){const line=document.createElement('p');line.textContent=new Date(e.changed_at).toLocaleString('pt-BR')+' · '+e.old_status+' → '+e.new_status+' · '+(e.reason||'Alteração registrada');content.append(line)}
   }).catch(()=>{content.textContent='Histórico temporariamente indisponível.'});
  }
+ const odometerInput=form.elements.odometer;
+ if(record?.id&&odometerInput){
+  odometerInput.readOnly=true;odometerInput.title='Atualize o KM pela área de Quilometragem';
+  const notice=document.createElement('p');
+  notice.className='wide xrm-oil-vehicle-note';
+  notice.textContent='Use o controle de KM abaixo da lista de ativos para registrar ou corrigir leituras com histórico.';
+  form.append(notice);
+ }
+ if(currentGrant('alerts','edit')&&currentGrant('automations','edit')){
  const rule=mileage?.planFor(record?.id)||null;
  const enabled=pick('oil_enabled','Controle de óleo por quilometragem',[['no','Não configurar agora'],['yes','Sim — controlar trocas de óleo']],rule?.interval_km?'yes':'no');
  enabled.classList.add('wide');form.append(enabled);
@@ -508,13 +533,6 @@ else if(kind==='vehicle'){form.append(field('plate','Placa / identificação','t
  const hint=document.createElement('small');hint.className='wide';hint.textContent='Exemplo: óleo a cada 2.000 km e próxima troca aos 20.000 km; o alerta inicia aos 18.000 km. Use o intervalo recomendado para este veículo e este óleo.';details.append(hint);
  const sync=()=>{const on=enabled.querySelector('select').value==='yes';details.hidden=!on;for(const input of details.querySelectorAll('input'))input.disabled=!on;interval.querySelector('input').required=on;next.querySelector('input').required=on};
  enabled.querySelector('select').onchange=sync;form.append(details);sync();
- const odometerInput=form.elements.odometer;
- if(record?.id&&odometerInput){
-  odometerInput.readOnly=true;odometerInput.title='Atualize o KM pela área de Quilometragem e QR Code';
-  const notice=document.createElement('p');notice.className='wide xrm-oil-vehicle-note';
-  notice.textContent='A quilometragem confirmada não pode ser alterada na edição do cadastro. Use o controle de KM abaixo da lista de ativos para registrar ou corrigir leituras com histórico.';
-  form.insertBefore(notice,enabled);
- }
  const warningInput=warn.querySelector('input'),intervalInput=interval.querySelector('input');
  let warningEdited=Boolean(rule?.interval_km);
  warningInput.addEventListener('input',()=>{warningEdited=true});
@@ -523,6 +541,7 @@ else if(kind==='vehicle'){form.append(field('plate','Placa / identificação','t
   const value=Number(intervalInput.value);
   if(value>0)warningInput.value=String(Math.min(2000,Math.max(100,Math.round(value*.2))));
  });
+ }else appendRecordPlanOffer(form,'Programar alertas de troca de óleo','alerts');
 }
 else{
  const opts=vehicles.map(v=>[v.id,v.plate+' — '+v.model]);
@@ -575,8 +594,10 @@ else{
      const reason=field('change_reason','Motivo da alteração dos dados','text','');
      reason.classList.add('wide');reason.querySelector('input').maxLength=500;
      const info=document.createElement('p');info.className='wide xrm-oil-vehicle-note';
-     info.textContent='Para corrigir valores, informe o motivo da alteração (mínimo 3 caracteres). Para anexar somente um comprovante, mantenha os dados e selecione o arquivo abaixo.';
+     info.textContent='Para corrigir valores, informe o motivo da alteração com pelo menos três caracteres.';
+     if(currentGrant('attachments','create'))info.textContent+=' Para anexar somente um comprovante, mantenha os dados e selecione o arquivo abaixo.';
      form.append(reason,info);
+     if(currentGrant('activities')){
      const history=document.createElement('details');history.className='wide xrm-oil-vehicle-note';
      const heading=document.createElement('summary');heading.textContent='Histórico de edições do abastecimento';
      const entries=document.createElement('div');entries.textContent='Abra para consultar alterações registradas.';
@@ -604,10 +625,23 @@ else{
          if(!changes?.length)entries.textContent='Nenhuma edição anterior registrada.';
        }catch(error){entries.textContent='Não foi possível consultar o histórico: '+error.message;requested=false;}
      });
+     }else appendRecordPlanOffer(form,'Histórico de edições');
    }
  }
 }
-if(['driver','vehicle','maintenance','maintenance-cost','maintenance-complete','fuel','expense'].includes(kind)){const label=document.createElement('label');label.className='wide';label.textContent=kind==='driver'?'Anexar CNH (PDF ou imagem)':kind==='vehicle'?'Anexar CRLV / documento do veículo':kind==='fuel'?'Anexar comprovante do abastecimento':kind==='expense'?'Anexar nota fiscal / comprovante':kind==='maintenance'?'Anexar documento da manutenção':'Anexar nota fiscal da manutenção';const file=document.createElement('input');file.type='file';file.name='record_attachment';file.accept='.pdf,.jpg,.jpeg,.png,.webp';label.append(file);const hint=document.createElement('small');hint.textContent='Opcional · Máximo 10 MB · PDF, JPG, PNG ou WEBP. O arquivo será vinculado ao cadastro salvo.';label.append(hint);form.append(label)}
+if(['driver','vehicle','maintenance','maintenance-cost','maintenance-complete','fuel','expense'].includes(kind)){
+ if(currentGrant('attachments','create')){
+  const label=document.createElement('label');
+  label.className='wide';
+  label.textContent=kind==='driver'?'Anexar CNH (PDF ou imagem)':kind==='vehicle'?'Anexar CRLV / documento do veículo':kind==='fuel'?'Anexar comprovante do abastecimento':kind==='expense'?'Anexar nota fiscal / comprovante':kind==='maintenance'?'Anexar documento da manutenção':'Anexar nota fiscal da manutenção';
+  const file=document.createElement('input');
+  file.type='file';file.name='record_attachment';file.accept='.pdf,.jpg,.jpeg,.png,.webp';
+  const hint=document.createElement('small');
+  hint.textContent='Opcional · Até 10 MB · PDF, JPG, JPEG, PNG ou WEBP.';
+  label.append(file,hint);
+  form.append(label);
+ }else appendRecordPlanOffer(form,'Anexar documentos e fotos','documents');
+}
 const save=document.createElement('button');save.type='submit';save.textContent=kind==='maintenance-complete'?'Confirmar conclusão':'Salvar';form.append(save);v3Overlay.hidden=false;document.body.classList.add('fleet-dialog-open');form.querySelector('input,select')?.focus()}
 el('v3-edit-form').onsubmit=async e=>{e.preventDefault();if(!v3Editing||['maintenance-detail','registry-detail'].includes(v3Editing.kind)||!canWrite(v3Editing.kind,v3Editing.record?'edit':'create'))return;const draft=v3Editing;if(draft.companyId!==company?.id){put('v3-edit-feedback','A empresa ativa mudou. Feche e abra o formulário novamente.');return}const {kind,record,companyId}=draft,form=new FormData(e.target),str=k=>String(form.get(k)||'').trim(),num=k=>str(k)===''?null:Number(str(k));const button=e.target.querySelector('button[type=submit]');draft.saving=true;button.disabled=true;put('v3-edit-feedback','Salvando...');try{for(const [key,value]of form.entries()){if(['estimate','actual','completed_meter','due_meter','cost','liters','meter','odometer','amount'].includes(key)&&String(value).trim()!==''&&(!Number.isFinite(Number(value))||Number(value)<0))throw Error('Informe valores numéricos válidos e não negativos.')}
 if(kind==='driver'){draft.savedRecordId=await rpc('driver_save',{cid:companyId,p_id:record?.id||null,p_name:str('name'),p_phone:str('phone'),p_cnh:str('cnh'),p_category:str('cnh_category'),p_expires:str('cnh_expires')||null,p_active:str('active')==='true',p_notes:str('notes'),expected_revision:record?.revision??null})}
@@ -1068,7 +1102,9 @@ function openMaintenanceDetails(taskId){
  const historyButton=document.createElement('button');historyButton.type='button';historyButton.className='wide fleet-history-toggle';historyButton.textContent='Ver histórico de alterações';const historyRoot=document.createElement('div');historyRoot.className='wide fleet-change-history';historyRoot.setAttribute('role','status');
  historyButton.onclick=async()=>{historyButton.disabled=true;historyRoot.textContent='Consultando histórico…';try{const rows=await rpc('maintenance_history',{cid:draft.companyId,tid:task.id});if(v3Editing!==draft||company?.id!==draft.companyId)return;historyRoot.replaceChildren();const note=document.createElement('p');note.textContent='Últimas 50 alterações registradas a partir desta atualização do sistema.';historyRoot.append(note);
  for(const row of rows||[]){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=new Date(row.changed_at).toLocaleString('pt-BR')+' · '+(row.reason||'Atualização registrada');details.append(summary);const actor=document.createElement('p');actor.textContent='Responsável: '+(row.actor_id||'Sistema');details.append(actor);for(const [key,label]of [['title','Serviço'],['due_date','Data prevista'],['due_meter','KM/H previsto'],['notes','Observações'],['estimated_cost','Custo previsto'],['actual_cost','Custo realizado'],['completed_meter','Leitura na execução'],['status','Situação']]){const before=row.before_data?.[key],after=row.after_data?.[key];if((before??null)!==(after??null)){const format=value=>value==null||value===''?'Não informado':key==='status'?(value==='done'?'Concluída':'Pendente'):key==='due_date'?new Date(value+'T12:00:00').toLocaleDateString('pt-BR'):['estimated_cost','actual_cost'].includes(key)?Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):String(value);const line=document.createElement('p');line.textContent=label+': '+format(before)+' → '+format(after);details.append(line)}}historyRoot.append(details)}if(!rows?.length){const empty=document.createElement('p');empty.textContent='Nenhuma alteração registrada para este serviço.';historyRoot.append(empty)}}catch(error){if(v3Editing===draft)historyRoot.textContent='Não foi possível consultar o histórico: '+error.message}finally{historyButton.disabled=false}};
- form.append(historyButton,historyRoot);v3Overlay.hidden=false;document.body.classList.add('fleet-dialog-open');el('v3-edit-close').focus();
+ if(currentGrant('activities'))form.append(historyButton,historyRoot);
+ else appendRecordPlanOffer(form,'Histórico de alterações');
+ v3Overlay.hidden=false;document.body.classList.add('fleet-dialog-open');el('v3-edit-close').focus();
 }
 
 const reportTitles={all:'Relatório financeiro da frota',maintenance:'Manutenção realizada',fuel:'Abastecimentos',expense:'Despesas pagas'};

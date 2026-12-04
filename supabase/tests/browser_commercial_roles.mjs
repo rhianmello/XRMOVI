@@ -20,7 +20,7 @@ export function createClient() {
   };
 }`;
 
-export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, proOwner, employee, ceo }) {
+export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, proOwner, employee, collaborator, ceo }) {
   const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const browser = await chromium.launch({headless:true});
   async function open(actor,route) {
@@ -63,6 +63,7 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
     await free.locator('.fleet-main-nav [data-view="drivers"]').click();
     for (const name of ['Motorista A','Motorista B','Motorista C','Motorista D']) {
       await free.locator('#driver-new').click();
+      assert.equal(await free.locator('#v3-edit-form input[type="file"]').count(),0);
       await free.locator('#v3-edit-form input[name="name"]').fill(name);
       await free.locator('#v3-edit-form button[type="submit"]').click();
       if(name!=='Motorista D'){
@@ -72,6 +73,21 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
     }
     await free.locator('#v3-edit-form [data-quota-offer="drivers"]').waitFor({timeout:6000});
     assert.match(await free.locator('#v3-edit-feedback').textContent(),/Limite de motoristas/);
+    await free.locator('#v3-edit-close').click();
+    await free.locator('.fleet-main-nav [data-view="assets"]').click();
+    for(const plate of ['TST1A21','TST1A22','TST1A23','TST1A24']){
+      const form=free.locator('#v3-edit-form');
+      await free.locator('#assets-actions button').click();
+      assert.equal(await form.locator('input[type="file"], select[name="oil_enabled"]').count(),0);
+      assert.equal(await form.getByRole('button',{name:/Programar alertas de troca de óleo/}).isVisible(),true);
+      await form.locator('input[name="plate"]').fill(plate);
+      await form.locator('input[name="brand"]').fill('Marca de teste');
+      await form.locator('input[name="model"]').fill('Modelo de teste');
+      await form.locator('button[type="submit"]').click();
+      if(plate!=='TST1A24')await free.locator('#v3-edit-overlay').waitFor({state:'hidden',timeout:6000});
+    }
+    await free.locator('#v3-edit-form [data-quota-offer="vehicles"]').waitFor({timeout:6000});
+    assert.match(await free.locator('#v3-edit-feedback').textContent(),/Limite de veículos/);
     await free.close();
 
     const pro=await open(proOwner,'/v3/#staff');
@@ -85,12 +101,19 @@ export async function runBrowserCommercialRoles({ authUrl, restUrl, freeOwner, p
     assert.equal(await delegated.locator('.fleet-main-nav [data-view="subscription"]').isVisible(),false);
     await delegated.close();
 
+    const worker=await open(collaborator,'/v3/#staff');
+    await worker.waitForFunction(()=>document.body.dataset.xrmTier==='pro',null,{timeout:8000});
+    assert.equal(await worker.locator('#view-assets').isVisible(),true);
+    assert.equal(await worker.locator('#assets-actions button').count(),0);
+    assert.equal(await worker.locator('#view-staff').isVisible(),false);
+    await worker.close();
+
     const management=await open(ceo,'/admin/');
     await management.waitForFunction(()=>Boolean(localStorage.getItem('xrmovi_ga4_internal_admin_v1')),null,{timeout:8000});
     const result=await management.evaluate(()=>window.xrmLocalRpc('xrmovi_admin_freemium_overview',{}));
     assert.equal(result.data.accounts,2);
-    assert.equal(result.data.linked_employees,1);
+    assert.equal(result.data.linked_employees,2);
     await management.close();
-    console.log('OK: Chromium → Auth/PostgREST para proprietário Free, titular em Pro trial, gestor de frota e administrador da plataforma. Três motoristas cadastrados e a quarta tentativa bloqueada.');
+    console.log('OK: Chromium → Auth/PostgREST para titular Free, titular em Pro trial, gestor, colaborador e CEO. Três veículos e três motoristas cadastrados, quarta tentativa de cada tipo bloqueada.');
   } finally {await browser.close();}
 }
