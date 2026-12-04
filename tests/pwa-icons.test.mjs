@@ -43,6 +43,6 @@ test('landing and fleet dashboard both have iOS touch icon and manifest',()=>{
 test('PWA keeps first-party route and online-first behavior for financial content',()=>{
   const sw=read('sw.js').toString('utf8');
   assert.match(sw,/event\.request\.mode!=='navigate'/);
-  assert.match(sw,/fetch\(event\.request\)\.catch/);
+  assert.match(sw,/fetch\(event\.request,\{cache:'no-cache'\}\)\.catch/);
   assert.doesNotMatch(sw,/caches\.open|cache\.put\(/);
 });
