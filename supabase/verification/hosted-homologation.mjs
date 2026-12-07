@@ -128,15 +128,19 @@ try {
   const observer = browser();
   const visitor = browser();
   const topic = 'xrmovi-online-visitors-v1';
+  let viewers = new Set();
   const channel = observer.channel(topic, { config: { presence: { key: 'admin-observer-synthetic' } } });
-  const presence = visitor.channel(topic, { config: { presence: { key: 'visitor-synthetic' } } });
+  channel.on('presence', { event: 'sync' }, () => {
+    viewers = new Set(Object.values(channel.presenceState()).flat().map(entry => entry.id).filter(Boolean));
+  });
+  const presence = visitor.channel(topic, { config: { presence: { key: 'visitor-synthetic', enabled: true } } });
   try {
     await Promise.all([subscribe(channel), subscribe(presence)]);
     assert.equal(await presence.track({ id: 'visitor-synthetic' }), 'ok');
-    await until(() => Boolean(channel.presenceState()['visitor-synthetic']), 'visitor shown online');
-    assert.equal(channel.presenceState()['admin-observer-synthetic'], undefined);
+    await until(() => viewers.has('visitor-synthetic'), 'visitor shown online');
+    assert.equal(viewers.size, 1);
     assert.equal(await presence.untrack(), 'ok');
-    await until(() => !channel.presenceState()['visitor-synthetic'], 'visitor shown offline');
+    await until(() => viewers.size === 0, 'visitor shown offline');
   } finally {
     await Promise.all([observer.removeAllChannels(), visitor.removeAllChannels()]);
   }
