@@ -48,11 +48,14 @@ test('payer gets exact checkout-email guidance before redirect',()=>{
  assert.match(notice,/No Mercado Pago, digite exatamente este e-mail/);
 });
 test('returning buyer is reconciled from Mercado Pago without a new charge',()=>{
- assert.match(panel,/xrmovi-reconcile-subscription/);
+ const reconciliation=panel.slice(panel.indexOf('async function reconcileOnce'),panel.indexOf('async function refresh'));
+ assert.match(reconciliation,/xrmovi-reconcile-subscription/);
+ assert.doesNotMatch(reconciliation,/xrmovi-create-subscription|xrmovi-pix/);
  assert.match(panel,/checkedAfterReturn/);
  assert.match(panel,/reconcileOnce\(base\.id\)/);
  assert.match(panel,/reconcili|Conferindo pagamento/);
- assert.match(panel,/current\?\.status!=='active'/);
+ assert.match(panel,/has\('preapproval_id'\)/);
+ assert.match(panel,/\['pending','trial'\]\.includes\(data\?\.status\)/);
 });
 
 test('first onboarding screen offers a payment-only verification for existing checkout',()=>{
