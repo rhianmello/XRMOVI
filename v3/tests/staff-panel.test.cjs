@@ -42,6 +42,7 @@ async function open(tier = 'pro', width = 390) {
         data.calls.push([name, args]);
         if (name === 'staff_list') return data.rows;
         if (name === 'staff_presence_list') return [{ user_id: worker.user_id, online: true, last_seen_at: '2026-12-03T12:00:00Z' }];
+        if (name === 'staff_history') return data.history || [];
         if (name === 'staff_update') worker.full_name = args.p_name;
         if (name === 'staff_set_status') worker.status = args.p_status;
         if (name === 'staff_remove') data.rows = [];
@@ -55,6 +56,25 @@ async function open(tier = 'pro', width = 390) {
   }, tier);
   return page;
 }
+
+test('team history labels operational changes and shows before and after', async () => {
+  const page = await open();
+  try {
+    await page.evaluate(() => {
+      team.history = [{ occurred_at: '2026-12-07T12:00:00Z', action: 'work_orders_update',
+        before_data: { status: 'aberta' },
+        after_data: { status: 'em_execucao', changed_fields: ['status', 'description'] } }];
+    });
+    await page.getByRole('button', { name: 'Histórico', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText(/Ordem de serviço atualizada/).click();
+    await dialog.getByText('Situação: aberta').waitFor();
+    await dialog.getByText(/Campos alterados: Situação, Descrição/).waitFor();
+    assert.equal(await page.evaluate(() => team.calls.find(([name]) => name === 'staff_history')[1].p_user), 'staff');
+  } finally {
+    await page.close();
+  }
+});
 
 test('mobile team panel filters presence and completes management actions', async () => {
   const page = await open();

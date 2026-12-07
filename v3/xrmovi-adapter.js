@@ -13,7 +13,7 @@ import { printFuelEvidenceReport } from './finance-receipts-report.js?v=20261105
 import { analyzeFuelQuality, litersMissing } from './fuel-quality.js?v=20261105-liter-audit-1';
 import { setupTrafficFines } from './fines-module.js?v=20261106-fines-1';
 import { createStaffAccess } from './staff-access.js?v=20261202-staff-1';
-import { createStaffPanel } from './staff-panel.js?v=20261202-staff-2';
+import { createStaffPanel } from './staff-panel.js?v=20261207-1';
 import { allowedFleetView, entitled, fleetViewAccess, renderFleetAccess, showFeatureOffer } from './freemium-access.js?v=20261203-2';
 import { setupBasicHistory } from './basic-history.js?v=20261203-1';
 let branding;

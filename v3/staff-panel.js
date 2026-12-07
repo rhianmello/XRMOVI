@@ -22,6 +22,11 @@ const actions = {
   staff_removed: 'Vínculo removido', staff_status_changed: 'Situação alterada',
   staff_invited: 'Convite criado', staff_enrolled: 'Funcionário vinculado',
   staff_password_reissued: 'Senha temporária redefinida',
+  staff_password_changed: 'Primeiro acesso concluído',
+  work_orders_insert: 'Ordem de serviço cadastrada', work_orders_update: 'Ordem de serviço atualizada',
+  operations_records_insert: 'Registro operacional cadastrado', operations_records_update: 'Registro operacional atualizado',
+  stock_movements_insert: 'Movimentação de estoque registrada',
+  checklist_items_insert: 'Item de checklist cadastrado', checklist_answers_insert: 'Resposta de checklist registrada',
 };
 const showDate = value => value ? new Intl.DateTimeFormat('pt-BR', {
   dateStyle: 'short', timeStyle: 'short',
@@ -312,8 +317,17 @@ export function createStaffPanel({ client, rpc, getCompany, getContext, getCompa
           const formatted = Object.entries(data).map(([field, value]) => {
             if (field === 'permissions') return 'Permissões: ' + (value || []).map(entry =>
               (modules[entry.module] || entry.module) + ' · ' + (operations[entry.operation] || entry.operation)).join(', ');
-            const names = { full_name: 'Nome', job_title: 'Cargo', role: 'Perfil', status: 'Situação' };
-            return (names[field] || field) + ': ' + (roles[value] || states[value] || value || '—');
+            const names = {
+              full_name: 'Nome', job_title: 'Cargo', role: 'Perfil', status: 'Situação', id: 'Registro',
+              module: 'Módulo', category: 'Categoria', priority: 'Prioridade', quantity: 'Quantidade',
+              min_quantity: 'Quantidade mínima', unit: 'Unidade', kind: 'Tipo', result: 'Resultado',
+              due_date: 'Prazo', completed_at: 'Conclusão', estimated_cost: 'Custo previsto',
+              actual_cost: 'Custo realizado', cost: 'Custo', changed_fields: 'Campos alterados',
+              title: 'Título', description: 'Descrição', location: 'Local', assigned_to: 'Responsável',
+              vehicle_id: 'Veículo', linked_order_id: 'Ordem vinculada', code: 'Código',
+            };
+            const formatted = field==='changed_fields' ? value.map(name=>names[name]||name).join(', ') : value;
+            return (names[field] || field) + ': ' + (roles[value] || states[value] || (formatted ?? '—'));
           });
           item.append(element('strong', label), element('p', formatted.join(' | ')));
         }
