@@ -1,6 +1,7 @@
 import {createClient} from "npm:@supabase/supabase-js@2.58.0";
 const response=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 import { welcomeMessage } from "./message.ts";
+import { sendSubscriptionNotices } from "./subscription-mail.mjs";
 Deno.serve(async req=>{
  if(req.method!=="POST")return response({error:"Method not allowed"},405);
  const token=req.headers.get("x-xrmovi-worker-secret")||"";
@@ -17,6 +18,9 @@ Deno.serve(async req=>{
  if(!apiKey.startsWith("re_")||!from.includes("@"))return response({status:"provider_not_configured",sent:0},503);
  const {data:items,error:claimError}=await db.rpc("xrmovi_welcome_mail_claim",{max_messages:10});
  if(claimError)return response({error:"Queue unavailable",detail:claimError.message},503);
+ const subscription=sendSubscriptionNotices({
+  rpc:(fn:string,args:Record<string,unknown>)=>db.rpc(fn,args),from,apiKey
+ }).catch(()=>({status:"retry",sent:0,retries:0}));
  let sent=0,failed=0;
  for(const item of items||[]){
   let ok=false,providerId="",error="";
@@ -29,8 +33,11 @@ Deno.serve(async req=>{
    ok=r.ok&&typeof data.id==="string";providerId=ok?data.id:"";if(!ok)error="Email provider HTTP "+r.status;
   }catch(e){error=e instanceof Error?e.message:"Delivery error";}
   const {error:finishError}=await db.rpc("xrmovi_welcome_mail_finish",{p_id:item.id,p_sent:ok,p_provider_id:providerId,p_error:error});
-  if(finishError)return response({error:"Queue finalization failed"},503);
+  if(finishError){
+   await subscription;
+   return response({error:"Queue finalization failed"},503);
+  }
   if(ok)sent++;else failed++;
  }
- return response({status:"processed",sent,failed});
+ return response({status:"processed",sent,failed,subscription:await subscription});
 });
