@@ -2441,10 +2441,6 @@ create table xrmovi.vehicle_documents (
   uploaded_by uuid not null,
   created_at timestamptz not null default now()
 );
-alter table storage.objects enable row level security;
-grant usage on schema storage to authenticated;
-grant select,insert on storage.objects to authenticated;
-
 create table xrmovi.document_deletion_audit (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null,

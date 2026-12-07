@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cpSync, mkdtempSync, writeFileSync, appendFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,12 +82,18 @@ try {
     assert.equal(createHash('sha256').update(sql).digest('hex'), migration.sha256);
     apply(sql, migration.path);
   }
-  apply(`
+  const project = /^project_id\s*=\s*"([a-z0-9_-]+)"/im.exec(
+    readFileSync(join(sandbox, 'supabase', 'config.toml'), 'utf8'),
+  )?.[1];
+  assert.ok(project, 'Disposable Supabase project must have a valid ID');
+  // The Storage table belongs to the Storage service in a real Supabase stack.
+  run('docker', ['exec', '-i', 'supabase_db_' + project, 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1',
+    '-U', 'supabase_admin', '-d', 'postgres'], { input: `
     create policy xrmovi_attachment_read on storage.objects for select to authenticated
       using (bucket_id='xrmovi-record-attachments' and public.xrmovi_attachment_access(name,false));
     create policy xrmovi_attachment_insert on storage.objects for insert to authenticated
       with check (bucket_id='xrmovi-record-attachments' and public.xrmovi_attachment_access(name,true));
-    notify pgrst, 'reload schema';`, 'Storage policy and Data API cache');
+    notify pgrst, 'reload schema';` });
   console.log('Candidate SQL and matching Storage policies loaded in disposable Supabase');
 
   const sandboxKey = local.ANON_KEY || local.PUBLISHABLE_KEY;
