@@ -1,0 +1,32 @@
+name: XRMOVI Supabase isolated homologation
+
+on:
+  push:
+    branches: [codex/xrmovi-freemium-permissoes]
+    paths:
+      - '.github/workflows/freemium-homologation.yml'
+      - 'supabase/verification/hosted-*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xrmovi-isolated-homologation
+  cancel-in-progress: true
+
+jobs:
+  supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Start disposable Supabase and exercise the candidate over HTTP
+        env:
+          NODE_NO_WARNINGS: '1'
+        run: node supabase/verification/hosted-homologation.mjs
