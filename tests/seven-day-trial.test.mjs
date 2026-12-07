@@ -32,7 +32,7 @@ test('Countdown formats seven full days and the last seconds',()=>{
 test('Marketing, signup, client access, and admin all announce seven days',()=>{
  for(const file of ['index.html','v3/onboarding.js','v3/xrmovi-adapter.js','v3/subscription-panel.js','admin/trial-panel.js','preco-sistema-gestao-frotas/index.html','perguntas-frequentes/index.html','controle-quilometragem-qr-code/index.html']){
   const content=src(file);
-  assert.match(content,/7 dias/,file);
+  assert.match(content,/\b(?:7|sete)\s+dias\b/i,file);
   assert.doesNotMatch(content,/teste (?:gratuito |grátis )?(?:de |por )?24 horas/i,file);
  }
  const onboarding=src('v3/onboarding.js');
