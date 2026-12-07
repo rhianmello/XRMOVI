@@ -654,7 +654,7 @@ async function loadFreemiumPanel(){
  if(freemiumPanelReady)return;
  const root=el('xrm-ceo-freemium');
  try{
-  const {setupFreemiumPanel}=await import('./freemium-panel.js?v=20261203-1');
+  const {setupFreemiumPanel}=await import('./freemium-panel.js?v=20261207-1');
   const companies=new Map();
   for(const account of info.accounts||[]){
    for(const company of account.companies||[]){

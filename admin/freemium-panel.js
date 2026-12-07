@@ -21,6 +21,14 @@ const metrics = {
   cancellations_in_period:'Cancelamentos externos no período',cancellation_rate:'Cancelamentos entre pagantes do período',
   linked_employees:'Funcionários vinculados',
 };
+const funnelStages = {
+  free_created:'Contas que começaram no Free',
+  no_checkout:'Sem checkout registrado',
+  checkout_started:'Contas com checkout',
+  awaiting_payment:'Aguardando pagamento',
+  closed_without_payment:'Tentativas encerradas sem confirmação',
+  confirmed_payment:'Contas com pagamento confirmado',
+};
 
 function make(tag,text='',className='') {
   const element=document.createElement(tag);
@@ -35,6 +43,14 @@ function format(key,value) {
     return Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   }
   return Number(value).toLocaleString('pt-BR')+(key.endsWith('_rate')?'%':'');
+}
+
+function renderMetrics(container, labels, data) {
+  for(const [key,title] of Object.entries(labels)){
+    const item=make('div','','conversion-metric');
+    item.append(make('span',title),make('strong',format(key,data?.[key])));
+    container.append(item);
+  }
 }
 
 export function setupFreemiumPanel(root,{load,companies}) {
@@ -62,8 +78,11 @@ export function setupFreemiumPanel(root,{load,companies}) {
   const status=make('p','','conversion-note');
   status.setAttribute('role','status');
   const results=make('div','','conversion-metrics');
+  const funnel=make('div','','conversion-metrics');
   const demand=make('ul','','xrm-ceo-freemium-demand');
   root.replaceChildren(make('h3','Indicadores Freemium'),form,status,results,
+    make('h4','Funil de conversão'),funnel,
+    make('p','Contas iniciadas no Free dentro do período selecionado. Cada conta aparece uma vez em cada etapa aplicável. A visão geral exclui contas internas e de homologação.','conversion-note'),
     make('h4','Recursos Pro procurados por empresas Free'),demand,
     make('p','Os totais de plano refletem o estado atual. O período se aplica a cadastros, testes encerrados, conversão, cancelamentos e procura. A receita recorrente inclui cartões ativos de clientes externos classificados.','conversion-note'));
 
@@ -75,14 +94,12 @@ export function setupFreemiumPanel(root,{load,companies}) {
     status.textContent='Atualizando indicadores…';
     submit.disabled=true;
     results.replaceChildren();
+    funnel.replaceChildren();
     demand.replaceChildren();
     try {
       const data=await load(args);
-      for(const [key,title] of Object.entries(metrics)){
-        const item=make('div','','conversion-metric');
-        item.append(make('span',title),make('strong',format(key,data[key])));
-        results.append(item);
-      }
+      renderMetrics(results,metrics,data);
+      renderMetrics(funnel,funnelStages,data.funnel);
       for(const entry of data.demand||[]){
         if(featureNames[entry.feature])demand.append(make('li',featureNames[entry.feature]+' · '+format('',entry.companies)));
       }

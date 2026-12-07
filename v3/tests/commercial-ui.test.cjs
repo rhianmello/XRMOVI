@@ -19,7 +19,8 @@ async function fixture({width=390,admin=false}={}){
       xrmovi_platform_is_admin:isAdmin,
       xrmovi_commercial_admin_overview:{ accounts:[{id:'a1',owner_id:'holder',email:'holder@example.invalid',
         companies:[{ id:'c1',name:'Empresa sintética' }]}], summary:{}, payments:[],requests:[],revenue:[] },
-      xrmovi_admin_freemium_overview:{accounts:1,free:1,active_daily:1,demand:[{feature:'financial',companies:1}]},
+      xrmovi_admin_freemium_overview:{accounts:1,free:1,active_daily:1,demand:[{feature:'financial',companies:1}],
+        funnel:{free_created:1,no_checkout:0,checkout_started:1,awaiting_payment:0,closed_without_payment:1,confirmed_payment:0}},
       xrmovi_marketing_admin_dashboard_verified:{campaigns:[]},
     };
     window.testClient={
@@ -77,6 +78,10 @@ test('CEO sees filtered Freemium metrics and observes online visitors without pu
     await page.locator('[data-tab="conversions"]').click();
     const panel=page.locator('#xrm-ceo-freemium');
     await panel.getByText('Relatórios profissionais · 1',{exact:true}).waitFor();
+    const closed=panel.locator('.conversion-metric').filter({hasText:'Tentativas encerradas sem confirmação'});
+    assert.equal(await closed.locator('strong').textContent(),'1');
+    const awaiting=panel.locator('.conversion-metric').filter({hasText:'Aguardando pagamento'});
+    assert.equal(await awaiting.locator('strong').textContent(),'0');
     await panel.getByLabel('Plano',{exact:true}).selectOption('free');
     await panel.getByLabel('Empresa',{exact:true}).selectOption('c1');
     await panel.getByRole('button',{name:'Aplicar filtros'}).click();

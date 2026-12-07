@@ -171,6 +171,36 @@ begin
       join xrmovi.free_account_acquisition acquired on acquired.account_id=a.id
       left join paid_in_period p on p.account_id=a.id
       where acquired.registered_at>=since_at and a.classification='external'
+    ), funnel_accounts as materialized (
+      select a.id,acquired.registered_at from eligible a
+      join xrmovi.free_account_acquisition acquired on acquired.account_id=a.id
+      where acquired.registered_at between since_at and now()
+        and (p_classification is not null or a.classification in ('external','unclassified'))
+    ), funnel_attempts as (
+      select a.id,
+        i.status in ('created','pending') as awaiting,
+        exists(select from xrmovi.billing_ledger l where l.checkout_id=i.id and l.account_id=a.id
+          and l.provider='mercadopago' and l.confirmed_at between i.created_at and now()) as confirmed
+      from funnel_accounts a join xrmovi.billing_checkout_intents i on i.account_id=a.id
+      where i.provider='mercadopago' and i.created_at between a.registered_at and now()
+      union all
+      select a.id,p.status in ('created','pending'),
+        p.status='paid' and p.paid_at is not null and p.paid_at between p.created_at and now()
+      from funnel_accounts a join xrmovi.pix_payment_intents p on p.account_id=a.id
+      where p.created_at between a.registered_at and now()
+    ), funnel_progress as (
+      select id,bool_or(awaiting) as awaiting,bool_or(confirmed) as confirmed
+      from funnel_attempts group by id
+    ), funnel as (
+      select jsonb_build_object(
+        'free_created',count(*),
+        'no_checkout',count(*) filter (where p.id is null),
+        'checkout_started',count(p.id),
+        'awaiting_payment',count(*) filter (where p.awaiting and not p.confirmed),
+        'closed_without_payment',count(*) filter (where p.id is not null and not p.confirmed and not p.awaiting),
+        'confirmed_payment',count(*) filter (where p.confirmed)
+      ) as overview
+      from funnel_accounts a left join funnel_progress p using (id)
     ), cancellations as (
       select count(distinct c.account_id) as canceled,
         count(distinct c.account_id) filter (where paid.account_id is not null) as canceled_payers
@@ -196,6 +226,7 @@ begin
       'mrr',(select recurring from revenue),
       'average_revenue',(select round(avg(amount_brl),2) from paid_in_period),
       'conversion_rate',(select round(100.0*converted/nullif(registered,0),2) from cohort),
+      'funnel',(select overview from funnel),
       'cancellations_in_period',(select canceled from cancellations),
       'cancellation_rate',(select round(100.0*canceled_payers/nullif((select count(*) from paid_in_period),0),2) from cancellations),
       'linked_employees',(select count(distinct s.user_id) from companies c join xrmovi.staff_members s using(company_id)

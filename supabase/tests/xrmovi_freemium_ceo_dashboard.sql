@@ -9,6 +9,8 @@ declare
   company_id uuid;
   pro_company uuid;
   billing_id uuid;
+  trial_account uuid;
+  pending_pix uuid;
   checkout_id uuid;
   legacy_plan text;
   result jsonb;
@@ -48,7 +50,9 @@ begin
   end;
 
   perform set_config('request.jwt.claim.sub',patient_owner::text,true);
-  pro_company := (public.xrmovi_freemium_register('Empresa trial sintética')->>'company_id')::uuid;
+  result := public.xrmovi_freemium_register('Empresa trial sintética');
+  pro_company := (result->>'company_id')::uuid;
+  trial_account := (result->>'account_id')::uuid;
   perform public.xrmovi_start_trial(pro_company);
   insert into xrmovi.memberships (company_id,user_id,role) values (pro_company,manager,'administrator');
   insert into xrmovi.staff_members (company_id,user_id,full_name) values (pro_company,manager,'Funcionário sintético');
@@ -71,8 +75,12 @@ begin
     or result #>> '{demand,0,companies}' <> '1' then
     raise exception 'Unexpected executive summary: %',result;
   end if;
+  if result->'funnel' is distinct from '{"free_created":2,"no_checkout":2,"checkout_started":0,"awaiting_payment":0,"closed_without_payment":0,"confirmed_payment":0}'::jsonb then
+    raise exception 'The funnel must include both Free acquisitions before checkout';
+  end if;
   result := public.xrmovi_admin_freemium_overview(7,'free','free','external',company_id,1);
-  if result->>'accounts' <> '1' or result->>'active_companies' <> '1' or result->>'linked_employees' <> '0' then
+  if result->>'accounts' <> '1' or result->>'active_companies' <> '1' or result->>'linked_employees' <> '0'
+    or result #>> '{funnel,free_created}' is distinct from '1' then
     raise exception 'Filters returned the wrong commercial scope: %',result;
   end if;
 
@@ -83,10 +91,20 @@ begin
     values (billing_id,checkout_id,'mercadopago','fixture-event','fixture-charge',29.90);
   insert into xrmovi.pix_payment_intents(account_id,company_id,plan_code,amount_brl,status,provider_payment_id,paid_at)
     values (billing_id,company_id,legacy_plan,29.90,'paid','fixture-charge',now());
+  insert into xrmovi.pix_payment_intents(account_id,company_id,plan_code,amount_brl,status)
+    values (trial_account,pro_company,legacy_plan,29.90,'pending') returning id into pending_pix;
+  insert into xrmovi.billing_checkout_intents(account_id,plan_code,requested_by,amount_brl,status)
+    values (trial_account,legacy_plan,patient_owner,29.90,'failed');
   result := public.xrmovi_admin_freemium_overview();
   if (result->>'average_revenue')::numeric is distinct from 29.90
-    or (result->>'conversion_rate')::numeric is distinct from 100.00 then
+    or (result->>'conversion_rate')::numeric is distinct from 100.00
+    or result->'funnel' is distinct from '{"free_created":2,"no_checkout":0,"checkout_started":2,"awaiting_payment":1,"closed_without_payment":0,"confirmed_payment":1}'::jsonb then
     raise exception 'Confirmed commercial events are not deduplicated: %',result;
+  end if;
+  update xrmovi.pix_payment_intents set status='expired' where id=pending_pix;
+  result := public.xrmovi_admin_freemium_overview();
+  if result->'funnel' is distinct from '{"free_created":2,"no_checkout":0,"checkout_started":2,"awaiting_payment":0,"closed_without_payment":1,"confirmed_payment":1}'::jsonb then
+    raise exception 'An expired checkout was not distinguished from a pending attempt';
   end if;
 end;
 $test$;
