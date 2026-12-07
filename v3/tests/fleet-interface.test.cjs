@@ -42,6 +42,7 @@ async function open({ role = 'owner', existing = false, viewport = { width: 1440
       auth: { getUser: async () => ({ data: { user: { id: 'test-user' } } }) },
       functions: { invoke: async () => ({ data: { enabled: false }, error: null }) },
       rpc: async (name, args) => {
+        if(name==='xrmovi_app_access_context')return {error:{code:'PGRST202',message:'Legacy backend has no access context RPC'}};
         if(name==='xrmovi_access_status')return {data:{allowed:true,billing_required:false,status:'active'}};
         if(name==='xrmovi_drivers_list')return {data:state.drivers};
         if(name==='xrmovi_expenses_list')return {data:state.expenses.map(e=>({...e,plate:state.fixture.vehicles.find(v=>v.id===e.vehicle_id)?.plate}))};
