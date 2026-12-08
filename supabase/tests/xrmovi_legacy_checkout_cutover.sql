@@ -122,6 +122,17 @@ begin
     'payment_id', '198701005', 'reused', true, 'expires_at', old_date) then
     raise exception 'Cutover skipped the open legacy Pix past local expiry: %', result;
   end if;
+  update xrmovi.pix_payment_intents set provider_payment_id = null where id = pix_id;
+  begin
+    perform public.xrmovi_pix_prepare(pix_company);
+    raise exception 'Cutover exposed an expired unlinked Pix to the legacy Edge';
+  exception when check_violation then
+    if sqlerrm not like '%reconciliação%' then raise; end if;
+  end;
+  if (public.xrmovi_pix_lookup(pix_company) ->> 'id')::uuid is distinct from pix_id then
+    raise exception 'Cutover hid the original Pix from the reconciliation lookup';
+  end if;
+  update xrmovi.pix_payment_intents set provider_payment_id = '198701005' where id = pix_id;
   result := public.xrmovi_set_checkout_capacity(pix_company, 5);
   if result ->> 'code' is distinct from 'fleet_5' or (result ->> 'changed')::boolean is distinct from false then
     raise exception 'Refreshing the original legacy Pix capacity could not preserve the SKU';

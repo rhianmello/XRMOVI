@@ -330,6 +330,12 @@ BEGIN
  WHERE account_id = a.id AND status IN ('created', 'pending')
  ORDER BY created_at, id LIMIT 1 FOR UPDATE;
  IF FOUND THEN
+  -- A deployed older Edge can issue a payment from any unlinked reservation.
+  -- Keep this intent available to lookup for provider reconciliation only.
+  IF i.provider_payment_id IS NULL AND (i.expires_at IS NULL OR i.expires_at <= now()) THEN
+   RAISE EXCEPTION 'Pix anterior em reconciliação. Use Verificar Pix antes de tentar novamente.'
+    USING ERRCODE = '23514';
+  END IF;
   RETURN jsonb_build_object('id', i.id, 'payment_id', i.provider_payment_id,
     'amount', i.amount_brl, 'plan', i.plan_code, 'expires_at', i.expires_at, 'reused', true);
  END IF;

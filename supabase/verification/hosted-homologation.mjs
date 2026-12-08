@@ -105,9 +105,11 @@ try {
     const password = randomUUID() + '!9aB';
     value(await service.auth.admin.createUser({ email, password, email_confirm: true }));
     const session = value(await client.auth.signInWithPassword({ email, password })).session;
-    const company = value(await client.rpc('xrmovi_freemium_register', { company_name: name })).company_id;
+    const { account_id: account, company_id: company } = value(await client.rpc(
+      'xrmovi_freemium_register', { company_name: name },
+    ));
     const asset = value(await client.rpc('xrmovi_add_vehicle', { cid: company, p_plate: name === 'owner' ? 'HML1A23' : 'HML2B34', p_model: 'Synthetic' }));
-    return { client, session, company, asset };
+    return { client, session, account, company, asset };
   }
   const owner = await member('owner');
   const outsider = await member('outsider');
@@ -165,6 +167,22 @@ try {
   assert.match((await deletion.json()).error, /permissão/);
   assert.deepEqual(Buffer.from(await value(await owner.client.storage.from(bucket).download(file)).arrayBuffer()), contents);
   console.log('Edge HTTP passed worker-secret denial and cross-company deletion denial with a valid real session');
+
+  const oldPix = randomUUID();
+  const ids = [oldPix, owner.account, owner.company];
+  for (const id of ids) assert.match(id, /^[0-9a-f-]{36}$/i);
+  apply(
+    'INSERT INTO xrmovi.pix_payment_intents(id,account_id,company_id,plan_code,amount_brl,status,expires_at) ' +
+    "VALUES ('" + ids.join("','") + "','freemium_pro_5',29.90,'created',now()-interval '1 day')",
+    'expired synthetic Pix without a provider reference',
+  );
+  const prepared = await owner.client.rpc('xrmovi_pix_prepare', { p_company: owner.company });
+  assert.equal(prepared.error?.code, '23514');
+  assert.match(prepared.error?.message, /reconciliação/);
+  const unresolved = value(await owner.client.rpc('xrmovi_pix_lookup', { p_company: owner.company }));
+  assert.equal(unresolved.id, oldPix);
+  assert.equal(unresolved.payment_id, null);
+  console.log('Pix gateway blocks reissuing an expired unlinked intent and retains it for reconciliation');
 } finally {
   edge?.kill();
   supabase(['stop', '--no-backup'], { stdio: ['ignore', 'ignore', 'inherit'] });

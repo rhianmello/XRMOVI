@@ -32,13 +32,12 @@ begin
     values (account_id, company_id, 'start', 19.90, 'failed', now() - interval '1 hour');
 
   perform set_config('request.jwt.claim.sub', titular::text, true);
-  result := public.xrmovi_pix_prepare(company_id);
-  if (result ->> 'id')::uuid is distinct from oldest_intent
-    or (result ->> 'reused')::boolean is distinct from true
-    or (result ->> 'expires_at')::timestamptz is distinct from old_expiry
-    or result ->> 'payment_id' is not null then
-    raise exception 'Preparation replaced or skipped the oldest unresolved Pix: %', result;
-  end if;
+  begin
+    perform public.xrmovi_pix_prepare(company_id);
+    raise exception 'The legacy edge could issue a new charge for an expired unlinked Pix';
+  exception when check_violation then
+    if sqlerrm not like '%reconciliação%' then raise; end if;
+  end;
   result := public.xrmovi_pix_lookup(company_id);
   if (result ->> 'id')::uuid is distinct from oldest_intent
     or (result ->> 'created_at')::timestamptz is distinct from old_creation
